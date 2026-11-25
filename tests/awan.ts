@@ -177,6 +177,7 @@ describe("awan", () => {
       program.programId
     );
     vaultNftAccount = getAssociatedTokenAddressSync(nftMint, vault, true);
+    oneBidderFixture = await createAuctionFixture(false);
   });
 
   it("Create Duel", async () => {
@@ -253,8 +254,7 @@ describe("awan", () => {
 
   it("Prepares isolated rooms for concede cases", async () => {
     concedeFixture = await createAuctionFixture(true);
-    oneBidderFixture = await createAuctionFixture(false);
-    console.log("\nPrepared separate full and one-bidder rooms for concede tests");
+    console.log("\nPrepared a separate full room for concede tests");
   });
 
   it("Rejects concede by the off-turn bidder, seller, and outsider", async () => {
@@ -385,5 +385,28 @@ describe("awan", () => {
       console.log("\nThird join correctly refused");
       console.log(error.error?.errorCode?.code ?? error.message);
     }
+  });
+
+  it("Cancels an expired one-bidder listing and returns the NFT and deposit", async () => {
+    const f = oneBidderFixture;
+    const bidderBefore = await provider.connection.getBalance(f.bidderA.publicKey);
+    await program.methods.cancelListing().accountsPartial({
+      caller: wallet.publicKey,
+      seller: f.seller.publicKey,
+      duel: f.duel,
+      vault: f.vault,
+      nftMint: f.mint,
+      vaultNftAccount: f.vaultNft,
+      sellerNftAccount: f.sellerNft,
+      bidderA: f.bidderA.publicKey,
+      tokenProgram: TOKEN_PROGRAM_ID,
+      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    }).rpc();
+
+    const bidderAfter = await provider.connection.getBalance(f.bidderA.publicKey);
+    assert.equal(bidderAfter - bidderBefore, maxPrice.toNumber(), "first bidder receives the full deposit back");
+    assert.isNull(await provider.connection.getAccountInfo(f.duel), "cancelled room is closed");
+    assert.equal((await provider.connection.getTokenAccountBalance(f.sellerNft)).value.amount, "1", "seller receives the NFT");
   });
 });

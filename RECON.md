@@ -33,10 +33,10 @@
 - Local validator: Agave 4.1.2. A disposable wallet in ignored `.keys/` was used; Devnet was not involved.
 - `NO_DNA=1 anchor build`: passed after adding `concede`. Existing warning: the crate has both `cdylib` and `lib`, so LTO is disabled.
 - `npx codama run js`: passed and regenerated the TypeScript instruction/client from `target/idl/awan.json`, including `getConcedeInstruction` and the typed Awan plugin builder.
-- `npm run test:local`: 12 passed on the Agave 4.1.2 Localnet validator. Coverage includes concede success and authorization failures, one-bidder/expired/closed rooms, substituted NFT destination, account closure, and lamport conservation. The existing `finalize` balance assertion now checks each settlement delta and total transaction-fee conservation.
+- `npm run test:local`: 14 passed on the Agave 4.1.2 Localnet validator. Coverage includes concede success and authorization failures, one-bidder/expired/closed rooms, substituted refund signer and NFT destination, account closure, cancellation refund/NFT return, and lamport conservation. The `finalize` balance assertion now checks each settlement delta and total transaction-fee conservation.
 - `npm --prefix app run build`: passed. Vite still reports the existing advisory that the minified bundle exceeds 500 kB.
 - Devnet was not accessed, and no Devnet transaction or deployment was performed.
-- A Localnet probe of the existing one-bidder `cancel_listing` path failed: the refund CPI needs the bidder account writable, but `bidder_a` is not marked `mut` in that instruction's account struct. The likely one-line fix is `#[account(mut)]` on `bidder_a`; it is outside the approved concede-only program scope, so it was not applied. The concede test checks that one-bidder rooms reject concede with `DuelNotFull` and leaves them for the cancel path.
+- The one-bidder `cancel_listing` refund CPI required a writable bidder account. `bidder_a` is now marked `mut`, the Codama client account meta was regenerated, and a Localnet regression test confirms the bidder refund and NFT return.
 - `Anchor.toml` was not changed. Its provider default is Devnet; `scripts/test-local.sh` explicitly overrides the test cluster and wallet and refuses to run unless localhost is reachable.
 - Build preserved the program ID in Rust and the generated IDL.
 

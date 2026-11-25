@@ -28,6 +28,7 @@ pub struct CancelListing<'info> {
     pub vault_nft_account: Account<'info, TokenAccount>,
     #[account(init_if_needed, payer = caller, associated_token::mint = nft_mint, associated_token::authority = seller)]
     pub seller_nft_account: Account<'info, TokenAccount>,
+    #[account(mut)]
     pub bidder_a: Option<SystemAccount<'info>>,
     pub token_program: Program<'info, Token>,
     pub associated_token_program: Program<'info, AssociatedToken>,

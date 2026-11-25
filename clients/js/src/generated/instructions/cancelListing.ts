@@ -99,7 +99,7 @@ export type CancelListingInstruction<
         ? WritableAccount<TAccountSellerNftAccount>
         : TAccountSellerNftAccount,
       TAccountBidderA extends string
-        ? ReadonlyAccount<TAccountBidderA>
+        ? WritableAccount<TAccountBidderA>
         : TAccountBidderA,
       TAccountTokenProgram extends string
         ? ReadonlyAccount<TAccountTokenProgram>
@@ -281,7 +281,7 @@ export async function getCancelListingInstructionAsync<
     bidderA: {
       value: input.bidderA ?? null,
       isSigner: false,
-      isWritable: false,
+      isWritable: true,
     },
     tokenProgram: {
       value: input.tokenProgram ?? null,
@@ -584,7 +584,7 @@ export function getCancelListingInstruction<
     bidderA: {
       value: input.bidderA ?? null,
       isSigner: false,
-      isWritable: false,
+      isWritable: true,
     },
     tokenProgram: {
       value: input.tokenProgram ?? null,
