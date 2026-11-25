@@ -82,6 +82,8 @@ pub(crate) fn settle_payout<'info>(
     let bump_seed = [vault_bump];
     let signer_seeds: &[&[u8]] = &[b"vault", duel_key.as_ref(), &bump_seed];
     let signer = &[signer_seeds];
+    let escrowed_nft_amount = vault_nft_account.amount;
+    require!(escrowed_nft_amount > 0, AwanError::DuelSettled);
 
     system_program::transfer(
         CpiContext::new_with_signer(
@@ -129,7 +131,7 @@ pub(crate) fn settle_payout<'info>(
             },
             signer,
         ),
-        1,
+        escrowed_nft_amount,
     )?;
     token::close_account(CpiContext::new_with_signer(
         Token::id(),
