@@ -1,11 +1,10 @@
 use anchor_lang::prelude::*;
-use anchor_lang::system_program;
 use anchor_spl::{
     associated_token::AssociatedToken,
-    token::{self, CloseAccount, Mint, Token, TokenAccount, Transfer as TokenTransfer},
+    token::{Mint, Token, TokenAccount},
 };
 
-use crate::{state::*, AwanError};
+use crate::{instructions::concede::settle_payout, state::*, AwanError};
 
 #[derive(Accounts)]
 pub struct Finalize<'info> {
@@ -61,8 +60,14 @@ pub struct Finalize<'info> {
 impl<'info> Finalize<'info> {
     pub fn finalize(&mut self, bumps: &FinalizeBumps) -> Result<()> {
         require!(self.duel.status == DuelStatus::Open, AwanError::DuelSettled);
-        require!(Clock::get()?.unix_timestamp >= self.duel.ends_at, AwanError::AuctionStillOpen);
-        require!(self.nft_mint.key() == self.duel.nft_mint, AwanError::DuelSettled);
+        require!(
+            Clock::get()?.unix_timestamp >= self.duel.ends_at,
+            AwanError::AuctionStillOpen
+        );
+        require!(
+            self.nft_mint.key() == self.duel.nft_mint,
+            AwanError::DuelSettled
+        );
 
         // Bidder B wins an exact tie because they joined second and submitted the later opening bid.
         let (winner_key, loser_key, winning_bid) = if self.duel.bid_a > self.duel.bid_b {
@@ -74,42 +79,18 @@ impl<'info> Finalize<'info> {
         require!(self.loser.key() == loser_key, AwanError::NotYourTurn);
 
         let duel_key = self.duel.key();
-        let bump = bumps.vault;
-        let signer_seeds: &[&[u8]] = &[b"vault", duel_key.as_ref(), &[bump]];
-        let signer = &[signer_seeds];
-
-        system_program::transfer(
-            CpiContext::new_with_signer(System::id(), system_program::Transfer {
-                from: self.vault.to_account_info(), to: self.seller.to_account_info(),
-            }, signer),
+        settle_payout(
+            &self.duel,
+            duel_key,
+            self.duel.to_account_info(),
+            self.vault.to_account_info(),
+            self.seller.to_account_info(),
+            self.winner.to_account_info(),
+            self.loser.to_account_info(),
+            self.vault_nft_account.clone(),
+            self.winner_nft_account.clone(),
+            bumps.vault,
             winning_bid,
-        )?;
-        let winner_refund = self.duel.max_price - winning_bid;
-        if winner_refund > 0 {
-            system_program::transfer(
-                CpiContext::new_with_signer(System::id(), system_program::Transfer {
-                    from: self.vault.to_account_info(), to: self.winner.to_account_info(),
-                }, signer), winner_refund,
-            )?;
-        }
-        system_program::transfer(
-            CpiContext::new_with_signer(System::id(), system_program::Transfer {
-                from: self.vault.to_account_info(), to: self.loser.to_account_info(),
-            }, signer), self.duel.max_price,
-        )?;
-
-        token::transfer(
-            CpiContext::new_with_signer(Token::id(), TokenTransfer {
-                from: self.vault_nft_account.to_account_info(),
-                to: self.winner_nft_account.to_account_info(),
-                authority: self.vault.to_account_info(),
-            }, signer), 1,
-        )?;
-        token::close_account(CpiContext::new_with_signer(Token::id(), CloseAccount {
-            account: self.vault_nft_account.to_account_info(),
-            destination: self.seller.to_account_info(),
-            authority: self.vault.to_account_info(),
-        }, signer))?;
-        Ok(())
+        )
     }
 }

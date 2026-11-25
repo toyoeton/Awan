@@ -1,5 +1,5 @@
 import { FC, useEffect, useState } from "react";
-import { PublicKey } from "@solana/web3.js";
+import { PublicKey, SystemProgram } from "@solana/web3.js";
 import { BN } from "@coral-xyz/anchor";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
@@ -119,6 +119,8 @@ const App: FC = () => {
 
   const [raising, setRaising] = useState(false);
   const [raiseError, setRaiseError] = useState<string | null>(null);
+  const [conceding, setConceding] = useState(false);
+  const [concedeError, setConcedeError] = useState<string | null>(null);
 
 
   const [listingMinPrice, setListingMinPrice] = useState("2");
@@ -443,6 +445,41 @@ const App: FC = () => {
     }
   }
 
+  async function handleConcede() {
+    setConcedeError(null);
+    if (!program || !duel || !publicKey || !isMyTurn || now >= duel.endsAt.toNumber()) return;
+    const bidderA = duel.bidderA as PublicKey;
+    const winner = bidderA.equals(publicKey) ? duel.bidderB : bidderA;
+    const tokenProgram = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+    const associatedTokenProgram = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+    const [vault] = PublicKey.findProgramAddressSync([new TextEncoder().encode("vault"), getDuelPda().toBuffer()], program.programId);
+    const associatedAddress = (owner: PublicKey) => PublicKey.findProgramAddressSync(
+      [owner.toBuffer(), tokenProgram.toBuffer(), duel.nftMint.toBuffer()], associatedTokenProgram,
+    )[0];
+    try {
+      setConceding(true);
+      await program.methods.concede().accountsPartial({
+        conceder: publicKey,
+        duel: getDuelPda(),
+        vault,
+        seller: duel.seller,
+        winner,
+        nftMint: duel.nftMint,
+        vaultNftAccount: associatedAddress(vault),
+        winnerNftAccount: associatedAddress(winner),
+        tokenProgram,
+        associatedTokenProgram,
+        systemProgram: SystemProgram.programId,
+      }).rpc();
+      await loadDuel();
+      await loadMarketplace();
+    } catch (err: any) {
+      setConcedeError(err.message ?? "Could not concede this auction.");
+    } finally {
+      setConceding(false);
+    }
+  }
+
   function getRaiseOptions(): { label: string; lamports: BN; sol: number }[] {
     if (!duel) return [];
     const leading = duel.bidA.gte(duel.bidB) ? duel.bidA : duel.bidB;
@@ -465,6 +502,12 @@ const App: FC = () => {
   const nftPreviewMint = duel ? duel.nftMint.toBase58() : "AwanDeck";
   const isMyTurn =
     duel && publicKey && duel.turn.toBase58() === publicKey.toBase58();
+  const canConcede = Boolean(
+    isMyTurn && duel && publicKey &&
+    !duel.seller.equals(publicKey) &&
+    (duel.bidderA.equals(publicKey) || duel.bidderB.equals(publicKey)) &&
+    Object.keys(duel.status)[0] === "open" && now < duel.endsAt.toNumber()
+  );
 
   return (
     <div className="awan-app">
@@ -641,9 +684,11 @@ const App: FC = () => {
                     {opt.label} ({opt.sol.toFixed(2)} SOL)
                   </button>
                 ))}
+                {canConcede && <button className="awan-button awan-button-danger" onClick={handleConcede} disabled={conceding || raising}>{conceding ? "Conceding…" : "Concede and forfeit"}</button>}
                 {getRaiseOptions().length === 0 && <span className="hint">The maximum price has been reached. The auction will settle after its timer ends.</span>}
               </div>
               {raiseError && <p className="awan-error">{raiseError}</p>}
+              {concedeError && <p className="awan-error">{concedeError}</p>}
 
             </div>
           )}

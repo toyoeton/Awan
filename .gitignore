@@ -6,6 +6,7 @@ node_modules
 test-ledger
 .yarn
 .surfpool
+.keys/
 
 # Local build output and private demo preparation notes
 app/dist/

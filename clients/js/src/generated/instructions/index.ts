@@ -7,6 +7,7 @@
  */
 
 export * from "./cancelListing";
+export * from "./concede";
 export * from "./createDuel";
 export * from "./finalize";
 export * from "./joinDuel";

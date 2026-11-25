@@ -36,20 +36,24 @@ import {
 import { getDuelCodec, type Duel, type DuelArgs } from "../accounts";
 import {
   getCancelListingInstructionAsync,
+  getConcedeInstructionAsync,
   getCreateDuelInstructionAsync,
   getFinalizeInstructionAsync,
   getJoinDuelInstructionAsync,
   getRaiseInstruction,
   parseCancelListingInstruction,
+  parseConcedeInstruction,
   parseCreateDuelInstruction,
   parseFinalizeInstruction,
   parseJoinDuelInstruction,
   parseRaiseInstruction,
   type CancelListingAsyncInput,
+  type ConcedeAsyncInput,
   type CreateDuelAsyncInput,
   type FinalizeAsyncInput,
   type JoinDuelAsyncInput,
   type ParsedCancelListingInstruction,
+  type ParsedConcedeInstruction,
   type ParsedCreateDuelInstruction,
   type ParsedFinalizeInstruction,
   type ParsedJoinDuelInstruction,
@@ -88,6 +92,7 @@ export function identifyAwanAccount(
 
 export enum AwanInstruction {
   CancelListing,
+  Concede,
   CreateDuel,
   Finalize,
   JoinDuel,
@@ -108,6 +113,17 @@ export function identifyAwanInstruction(
     )
   ) {
     return AwanInstruction.CancelListing;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([19, 182, 3, 3, 43, 35, 60, 202]),
+      ),
+      0,
+    )
+  ) {
+    return AwanInstruction.Concede;
   }
   if (
     containsBytes(
@@ -166,6 +182,9 @@ export type ParsedAwanInstruction<
       instructionType: AwanInstruction.CancelListing;
     } & ParsedCancelListingInstruction<TProgram>)
   | ({
+      instructionType: AwanInstruction.Concede;
+    } & ParsedConcedeInstruction<TProgram>)
+  | ({
       instructionType: AwanInstruction.CreateDuel;
     } & ParsedCreateDuelInstruction<TProgram>)
   | ({
@@ -188,6 +207,13 @@ export function parseAwanInstruction<TProgram extends string>(
       return {
         instructionType: AwanInstruction.CancelListing,
         ...parseCancelListingInstruction(instruction),
+      };
+    }
+    case AwanInstruction.Concede: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: AwanInstruction.Concede,
+        ...parseConcedeInstruction(instruction),
       };
     }
     case AwanInstruction.CreateDuel: {
@@ -244,6 +270,9 @@ export type AwanPluginInstructions = {
     input: CancelListingAsyncInput,
   ) => ReturnType<typeof getCancelListingInstructionAsync> &
     SelfPlanAndSendFunctions;
+  concede: (
+    input: ConcedeAsyncInput,
+  ) => ReturnType<typeof getConcedeInstructionAsync> & SelfPlanAndSendFunctions;
   createDuel: (
     input: CreateDuelAsyncInput,
   ) => ReturnType<typeof getCreateDuelInstructionAsync> &
@@ -284,6 +313,11 @@ export function awanProgram() {
             addSelfPlanAndSendFunctions(
               client,
               getCancelListingInstructionAsync(input),
+            ),
+          concede: (input) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getConcedeInstructionAsync(input),
             ),
           createDuel: (input) =>
             addSelfPlanAndSendFunctions(
