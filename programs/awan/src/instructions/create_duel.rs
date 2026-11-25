@@ -11,6 +11,12 @@ pub struct CreateDuel<'info> {
     #[account(mut)]
     pub seller: Signer<'info>,
 
+    #[account(
+        constraint = nft_mint.decimals == 0 @ AwanError::InvalidMintDecimals,
+        constraint = nft_mint.supply == 1 @ AwanError::InvalidMintSupply,
+        constraint = nft_mint.mint_authority.is_none() @ AwanError::MintAuthorityNotRevoked,
+        constraint = nft_mint.freeze_authority.is_none() @ AwanError::FreezeAuthorityNotRevoked,
+    )]
     pub nft_mint: Account<'info, Mint>,
 
     #[account(

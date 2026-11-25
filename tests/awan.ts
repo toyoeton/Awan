@@ -7,6 +7,8 @@ import {
   getOrCreateAssociatedTokenAccount,
   getAssociatedTokenAddressSync,
   mintTo,
+  setAuthority,
+  AuthorityType,
   TOKEN_PROGRAM_ID,
   ASSOCIATED_TOKEN_PROGRAM_ID,
 } from "@solana/spl-token";
@@ -96,6 +98,7 @@ describe("awan", () => {
       provider.connection, wallet.payer, fixture.mint, fixture.seller.publicKey,
     )).address;
     await mintTo(provider.connection, wallet.payer, fixture.mint, fixture.sellerNft, fixture.seller, 1);
+    await setAuthority(provider.connection, wallet.payer, fixture.mint, fixture.seller, AuthorityType.MintTokens, null);
     [fixture.duel] = PublicKey.findProgramAddressSync(
       [Buffer.from("duel"), fixture.mint.toBuffer(), fixture.seller.publicKey.toBuffer()], program.programId,
     );
@@ -127,6 +130,37 @@ describe("awan", () => {
       }).signers([fixture.bidderB]).rpc();
     }
     return fixture;
+  };
+
+  const expectMintListingRejected = async (options: {
+    decimals: number;
+    supply: number;
+    mintAuthorityRevoked: boolean;
+    freezeAuthorityRevoked: boolean;
+    expectedError: string;
+  }) => {
+    const mint = await createMint(provider.connection, wallet.payer, seller.publicKey,
+      options.freezeAuthorityRevoked ? null : seller.publicKey, options.decimals);
+    const sellerToken = await getOrCreateAssociatedTokenAccount(
+      provider.connection, wallet.payer, mint, seller.publicKey,
+    );
+    await mintTo(provider.connection, wallet.payer, mint, sellerToken.address, seller, options.supply);
+    if (options.mintAuthorityRevoked) {
+      await setAuthority(provider.connection, wallet.payer, mint, seller, AuthorityType.MintTokens, null);
+    }
+    const [duelAddress] = PublicKey.findProgramAddressSync(
+      [Buffer.from("duel"), mint.toBuffer(), seller.publicKey.toBuffer()], program.programId,
+    );
+    const [vaultAddress] = PublicKey.findProgramAddressSync(
+      [Buffer.from("vault"), duelAddress.toBuffer()], program.programId,
+    );
+    await expectProgramError(program.methods.createDuel(minPrice, maxPrice, new BN(60)).accountsPartial({
+      seller: seller.publicKey, nftMint: mint, duel: duelAddress, vault: vaultAddress,
+      sellerNftAccount: sellerToken.address,
+      vaultNftAccount: getAssociatedTokenAddressSync(mint, vaultAddress, true),
+      tokenProgram: TOKEN_PROGRAM_ID, associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    }).signers([seller]).rpc(), options.expectedError);
   };
 
   const concede = (fixture: AuctionFixture, signer: Keypair, overrides: Record<string, PublicKey> = {}) => {
@@ -174,6 +208,7 @@ describe("awan", () => {
       await getOrCreateAssociatedTokenAccount(provider.connection, wallet.payer, nftMint, seller.publicKey)
     ).address;
     await mintTo(provider.connection, wallet.payer, nftMint, sellerNftAccount, seller, 1);
+    await setAuthority(provider.connection, wallet.payer, nftMint, seller, AuthorityType.MintTokens, null);
     console.log("Minted the NFT to the seller");
 
     [duel] = PublicKey.findProgramAddressSync(
@@ -186,6 +221,26 @@ describe("awan", () => {
     );
     vaultNftAccount = getAssociatedTokenAddressSync(nftMint, vault, true);
     oneBidderFixture = await createAuctionFixture(false);
+  });
+
+  it("Rejects NFT mints with nonzero decimals", async () => {
+    await expectMintListingRejected({ decimals: 1, supply: 1, mintAuthorityRevoked: true,
+      freezeAuthorityRevoked: true, expectedError: "InvalidMintDecimals" });
+  });
+
+  it("Rejects NFT mints whose supply is not one", async () => {
+    await expectMintListingRejected({ decimals: 0, supply: 2, mintAuthorityRevoked: true,
+      freezeAuthorityRevoked: true, expectedError: "InvalidMintSupply" });
+  });
+
+  it("Rejects NFT mints with an active mint authority", async () => {
+    await expectMintListingRejected({ decimals: 0, supply: 1, mintAuthorityRevoked: false,
+      freezeAuthorityRevoked: true, expectedError: "MintAuthorityNotRevoked" });
+  });
+
+  it("Rejects NFT mints with an active freeze authority", async () => {
+    await expectMintListingRejected({ decimals: 0, supply: 1, mintAuthorityRevoked: true,
+      freezeAuthorityRevoked: false, expectedError: "FreezeAuthorityNotRevoked" });
   });
 
   it("Create Duel", async () => {
