@@ -24,6 +24,7 @@ impl<'info> JoinDuel<'info> {
             self.duel.status == DuelStatus::AwaitingBidders,
             AwanError::DuelSettled
         );
+        require!(self.bidder.key() != self.duel.seller, AwanError::SellerCannotBid);
         require!(Clock::get()?.unix_timestamp < self.duel.created_at + self.duel.duration_seconds, AwanError::AuctionEnded);
         require!(opening_bid >= self.duel.min_price, AwanError::BidBelowMin);
         require!(opening_bid <= self.duel.max_price, AwanError::BidAboveMax);

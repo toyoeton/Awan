@@ -223,6 +223,13 @@ describe("awan", () => {
     oneBidderFixture = await createAuctionFixture(false);
   });
 
+  it("Rejects the seller from joining their own auction", async () => {
+    const f = oneBidderFixture;
+    await expectProgramError(program.methods.joinDuel(new BN(2 * LAMPORTS_PER_SOL)).accountsPartial({
+      bidder: f.seller.publicKey, duel: f.duel, vault: f.vault, systemProgram: SystemProgram.programId,
+    }).signers([f.seller]).rpc(), "SellerCannotBid");
+  });
+
   it("Rejects NFT mints with nonzero decimals", async () => {
     await expectMintListingRejected({ decimals: 1, supply: 1, mintAuthorityRevoked: true,
       freezeAuthorityRevoked: true, expectedError: "InvalidMintDecimals" });

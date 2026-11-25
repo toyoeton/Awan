@@ -43,6 +43,9 @@ pub enum AwanError {
 
     #[msg("NFT freeze authority must be revoked.")]
     FreezeAuthorityNotRevoked,
+
+    #[msg("The seller cannot join their own auction as a bidder.")]
+    SellerCannotBid,
 }
 
 
