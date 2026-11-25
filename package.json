@@ -7,7 +7,10 @@
     "buffer": "^6.0.3"
   },
   "scripts": {
-    "test:local": "bash scripts/test-local.sh"
+    "test:local": "bash scripts/test-local.sh",
+    "sdk:test": "NO_DNA=1 npx ts-node clients/js/tests/agent-sdk.test.ts",
+    "sdk:demo": "NO_DNA=1 npx ts-node scripts/sdk-demo.ts",
+    "mcp:server": "NO_DNA=1 npx ts-node scripts/awan-mcp.ts"
   },
   "devDependencies": {
     "@codama/nodes-from-anchor": "^1.5.6",

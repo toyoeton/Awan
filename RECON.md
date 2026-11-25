@@ -28,6 +28,10 @@
 
 ## Tests and checks
 
+- Baseline recheck on 2026-11-25: `NO_DNA=1 anchor build` stopped when the installed Anchor/SBF toolchain attempted to uninstall a toolchain under the read-only `/home/ty/.rustup/toolchains` path. It emitted the existing warning that `cdylib` plus `lib` disables LTO. No source changes were made by this check.
+- Baseline recheck on 2026-11-25: `npm run test:local` safely refused to run because no validator was listening at `127.0.0.1:8899`; `.keys/` is confirmed gitignored. No Devnet test/deploy was attempted.
+- Baseline recheck on 2026-11-25: `npm --prefix app run build` passed. Vite reports the existing 797.67 kB minified JS bundle advisory (500 kB threshold).
+
 - `NO_DNA=1 anchor build`: passed. Warning: crate has both `cdylib` and `lib`, disabling LTO.
 - `npm run build --prefix app`: passed. Vite warns the minified JS bundle is about 795 kB, above its 500 kB advisory threshold.
 - Local validator: Agave 4.1.2. A disposable wallet in ignored `.keys/` was used; Devnet was not involved.
@@ -48,8 +52,25 @@
 4. Closed room accounts erase directly queryable final state. The UI has no durable settlement receipt or result history.
 5. Concede currently creates a missing winner associated token account with the conceder's rent. The account remains open while it holds the NFT; this is normal associated-token-account rent and is not a closed-account refund. The Phantom adapter change also has not had browser connection confirmation.
 
+## Five risks in the agent sprint plan
+
+1. Autopilot requires an agent-controlled signing key. Keeping it server-side adds custody and compromise risk; the current program has no scoped on-chain delegate.
+2. Mandate checks must be atomic with execution. An expired, replayed, revoked, or wrong-duel mandate must never authorize a raise, including after retries.
+3. Public Devnet RPC and faucet availability are unreliable in this environment; demo seeding needs robust retries and a documented manual fallback.
+4. The program supports classic SPL NFTs and exactly two bidders. The UI and tools must reject unsupported token standards and malformed room data rather than implying broader compatibility.
+5. Settled rooms are closed, so the agent needs an off-chain transaction/result log to explain outcomes and make keeper retries idempotent.
+
 ## Decisions for the sprint
 
 - Keep all program changes limited to the approved `concede` instruction and the shared settlement payout helper.
 - Run integration tests only through `npm run test:local`, with a local validator and ignored disposable wallet.
 - Use the existing generated client as the base for a typed SDK; keep deterministic bidding policy outside the language model.
+
+## Agent SDK and tool layer
+
+- Added `clients/js/src/agent-sdk.ts`: room reads, PDA derivation, unsigned transaction builders and signer executors for create, join, raise, concede, settle, and expired unfilled-listing cancellation. It uses the checked-in Codama codecs/instructions and classic SPL associated token accounts.
+- Added JSON-schema tool definitions and a stdio MCP JSON-RPC entrypoint for list/get/propose/place/settle/cancel. Bid tools require a mandate or approval resolver and enforce its bid and per-raise caps. The standalone server is read-only by default: execution remains disabled unless verifiers and a signer callback are explicitly injected.
+- `npm run sdk:test`: passed. Unit checks cover all six unsigned builders, proposal and mandate caps, structured cap rejection, schemas, and invalid address handling.
+- MCP initialize and `tools/list` smoke check: passed. With network access enabled, `npm run sdk:demo` read three Devnet rooms and produced a read-only `hold` proposal for the one active room because its 4 SOL leading bid had reached the room ceiling. It did not build, sign, or submit a transaction.
+- Localnet program build ran inside `npm run test:local`, and Rust unit tests passed. Integration deployment failed on the local Agave 3.1.10 validator with `Failed to parse ELF file: invalid file header`; no Anchor integration tests ran. A separate `anchor build` attempt first failed because `rustup` could not remove a toolchain under the read-only rustup path. The validator was stopped afterward. This differs from the older Agave 4.1.2 result recorded above; the active environment supplied 3.1.10 on this run.
+- The frontend build passed before SDK edits; the SDK is not imported by the frontend. Devnet was read-only throughout; no Devnet transactions or deployments were attempted.
