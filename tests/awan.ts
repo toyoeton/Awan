@@ -3,13 +3,14 @@ import { Program, BN } from "@coral-xyz/anchor";
 import { Awan } from "../target/types/awan";
 import {
   createMint,
+  closeAccount,
   getOrCreateAssociatedTokenAccount,
   getAssociatedTokenAddressSync,
   mintTo,
   TOKEN_PROGRAM_ID,
   ASSOCIATED_TOKEN_PROGRAM_ID,
 } from "@solana/spl-token";
-import { PublicKey, Keypair, LAMPORTS_PER_SOL, SystemProgram } from "@solana/web3.js";
+import { PublicKey, Keypair, LAMPORTS_PER_SOL, SystemProgram, Transaction } from "@solana/web3.js";
 import NodeWallet from "@coral-xyz/anchor/dist/cjs/nodewallet";
 import { assert } from "chai";
 
@@ -37,6 +38,10 @@ describe("awan", () => {
   };
 
   const readBalances = async (keys: PublicKey[]) => Promise.all(keys.map((key) => provider.connection.getBalance(key)));
+  const donateOneLamport = async (vault: PublicKey) => provider.sendAndConfirm(
+    new Transaction().add(SystemProgram.transfer({ fromPubkey: wallet.publicKey, toPubkey: vault, lamports: 1 })),
+    [],
+  );
   const assertConserved = async (signature: string, keys: PublicKey[], before: number[]) => {
     const after = await readBalances(keys);
     const transaction = await provider.connection.getTransaction(signature, {
@@ -71,7 +76,10 @@ describe("awan", () => {
     vault: PublicKey;
   };
 
-  const createAuctionFixture = async (twoBidders = true): Promise<AuctionFixture> => {
+  const createAuctionFixture = async (
+    twoBidders = true,
+    bidderBOpeningBid = new BN(3 * LAMPORTS_PER_SOL),
+  ): Promise<AuctionFixture> => {
     const fixture = {
       seller: Keypair.generate(),
       bidderA: Keypair.generate(),
@@ -113,7 +121,7 @@ describe("awan", () => {
       systemProgram: SystemProgram.programId,
     }).signers([fixture.bidderA]).rpc();
     if (twoBidders) {
-      await program.methods.joinDuel(new BN(3 * LAMPORTS_PER_SOL)).accountsPartial({
+      await program.methods.joinDuel(bidderBOpeningBid).accountsPartial({
         bidder: fixture.bidderB.publicKey, duel: fixture.duel, vault: fixture.vault,
         systemProgram: SystemProgram.programId,
       }).signers([fixture.bidderB]).rpc();
@@ -276,6 +284,16 @@ describe("awan", () => {
     );
   });
 
+  it("Rejects the same wallet from joining both bidder slots", async () => {
+    const f = oneBidderFixture;
+    await expectProgramError(
+      program.methods.joinDuel(new BN(3 * LAMPORTS_PER_SOL)).accountsPartial({
+        bidder: f.bidderA.publicKey, duel: f.duel, vault: f.vault, systemProgram: SystemProgram.programId,
+      }).signers([f.bidderA]).rpc(),
+      "AlreadyJoined",
+    );
+  });
+
   it("Rejects concede when only one bidder has joined", async () => {
     await expectProgramError(concede(oneBidderFixture, oneBidderFixture.bidderA), "DuelNotFull");
   });
@@ -305,6 +323,65 @@ describe("awan", () => {
     const winnerToken = await provider.connection.getTokenAccountBalance(winnerAta);
     assert.equal(winnerToken.value.amount, "1", "winner receives the NFT");
     console.log("Concede conservation verified; fee", fee, "lamports");
+  });
+
+  it("Concede sweeps a donated vault lamport to the seller", async () => {
+    const f = await createAuctionFixture(true);
+    await donateOneLamport(f.vault);
+    const winnerAta = getAssociatedTokenAddressSync(f.mint, f.bidderB.publicKey);
+    const tracked = [f.seller.publicKey, f.bidderB.publicKey, f.bidderA.publicKey, wallet.publicKey, f.vault, f.duel, f.vaultNft, winnerAta];
+    const before = await readBalances(tracked);
+    const duelRent = before[5]; const vaultNftRent = before[6];
+    const signature = await concede(f, f.bidderA);
+    await confirm(signature);
+
+    const { deltas, fee } = await assertConserved(signature, tracked, before);
+    assert.equal(deltas[0], 3 * LAMPORTS_PER_SOL + duelRent + vaultNftRent + 1, "seller receives the winning bid, rents, and donation");
+    assert.equal(deltas[1], 7 * LAMPORTS_PER_SOL, "winner receives unused deposit");
+    assert.equal(deltas[2], 10 * LAMPORTS_PER_SOL, "conceder receives full deposit");
+    assert.equal(deltas[3], -fee, "provider pays the transaction fee");
+    assert.equal(deltas[4], -(20 * LAMPORTS_PER_SOL + 1), "vault is fully drained, including donation");
+    assert.equal(await provider.connection.getBalance(f.vault), 0, "vault has no leftover lamports");
+  });
+
+  it("Concede creates the missing winner NFT account and charges its rent to the conceder", async () => {
+    const f = await createAuctionFixture(true);
+    const winnerAta = getAssociatedTokenAddressSync(f.mint, f.bidderB.publicKey);
+    await closeAccount(provider.connection, wallet.payer, winnerAta, f.bidderB.publicKey, f.bidderB);
+    assert.isNull(await provider.connection.getAccountInfo(winnerAta), "winner NFT account is absent before concede");
+    const tracked = [f.seller.publicKey, f.bidderB.publicKey, f.bidderA.publicKey, wallet.publicKey, f.vault, f.duel, f.vaultNft, winnerAta];
+    const before = await readBalances(tracked);
+    const duelRent = before[5]; const vaultNftRent = before[6];
+    const signature = await concede(f, f.bidderA);
+    await confirm(signature);
+
+    const { deltas, fee } = await assertConserved(signature, tracked, before);
+    const winnerAtaRent = deltas[7];
+    assert.isAbove(winnerAtaRent, 0, "concede initializes a rent-exempt winner NFT account");
+    assert.equal(deltas[0], 3 * LAMPORTS_PER_SOL + duelRent + vaultNftRent, "seller receives bid and escrow rents");
+    assert.equal(deltas[1], 7 * LAMPORTS_PER_SOL, "winner receives unused deposit");
+    assert.equal(deltas[2], 10 * LAMPORTS_PER_SOL - winnerAtaRent, "conceder receives deposit minus winner ATA rent");
+    assert.equal(deltas[3], -fee, "provider pays the transaction fee");
+    assert.equal(deltas[4], -20 * LAMPORTS_PER_SOL, "vault pays both deposits");
+    assert.equal((await provider.connection.getTokenAccountBalance(winnerAta)).value.amount, "1");
+  });
+
+  it("Concede handles a winner whose standing bid equals max_price", async () => {
+    const f = await createAuctionFixture(true, maxPrice);
+    const winnerAta = getAssociatedTokenAddressSync(f.mint, f.bidderB.publicKey);
+    const tracked = [f.seller.publicKey, f.bidderB.publicKey, f.bidderA.publicKey, wallet.publicKey, f.vault, f.duel, f.vaultNft, winnerAta];
+    const before = await readBalances(tracked);
+    const duelRent = before[5]; const vaultNftRent = before[6];
+    const signature = await concede(f, f.bidderA);
+    await confirm(signature);
+
+    const { deltas, fee } = await assertConserved(signature, tracked, before);
+    assert.equal(deltas[0], 10 * LAMPORTS_PER_SOL + duelRent + vaultNftRent, "seller receives the max standing bid and escrow rents");
+    assert.equal(deltas[1], 0, "winner has no unused deposit to refund");
+    assert.equal(deltas[2], 10 * LAMPORTS_PER_SOL, "conceder receives full deposit");
+    assert.equal(deltas[3], -fee, "provider pays the transaction fee");
+    assert.equal(deltas[4], -20 * LAMPORTS_PER_SOL, "vault pays the two deposits");
+    assert.equal((await provider.connection.getTokenAccountBalance(winnerAta)).value.amount, "1");
   });
 
   it("Rejects a second concede after the room has closed", async () => {
@@ -373,6 +450,32 @@ describe("awan", () => {
     await expectProgramError(concede(primaryFixture, bidderA), "AccountNotInitialized");
   });
 
+  it("Finalize sweeps a donated vault lamport to the seller", async () => {
+    const f = await createAuctionFixture(true);
+    await donateOneLamport(f.vault);
+    await new Promise((resolve) => setTimeout(resolve, 61_000));
+    const winnerAta = getAssociatedTokenAddressSync(f.mint, f.bidderB.publicKey);
+    const tracked = [f.seller.publicKey, f.bidderB.publicKey, f.bidderA.publicKey, wallet.publicKey, f.vault, f.duel, f.vaultNft, winnerAta];
+    const before = await readBalances(tracked);
+    const duelRent = before[5]; const vaultNftRent = before[6];
+    const signature = await program.methods.finalize().accountsPartial({
+      caller: wallet.publicKey, duel: f.duel, vault: f.vault, seller: f.seller.publicKey,
+      winner: f.bidderB.publicKey, loser: f.bidderA.publicKey, nftMint: f.mint,
+      vaultNftAccount: f.vaultNft, winnerNftAccount: winnerAta,
+      tokenProgram: TOKEN_PROGRAM_ID, associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    }).rpc();
+    await confirm(signature);
+
+    const { deltas, fee } = await assertConserved(signature, tracked, before);
+    assert.equal(deltas[0], 3 * LAMPORTS_PER_SOL + duelRent + vaultNftRent + 1, "seller receives winning bid, rents, and donation");
+    assert.equal(deltas[1], 7 * LAMPORTS_PER_SOL, "winner receives unused deposit");
+    assert.equal(deltas[2], 10 * LAMPORTS_PER_SOL, "loser receives full deposit");
+    assert.equal(deltas[3], -fee, "provider pays the transaction fee");
+    assert.equal(deltas[4], -(20 * LAMPORTS_PER_SOL + 1), "vault is fully drained, including donation");
+    assert.equal(await provider.connection.getBalance(f.vault), 0, "vault has no leftover lamports");
+  });
+
   it("Join Duel - refused once the duel is full", async () => {
     try {
       await program.methods
@@ -408,5 +511,29 @@ describe("awan", () => {
     assert.equal(bidderAfter - bidderBefore, maxPrice.toNumber(), "first bidder receives the full deposit back");
     assert.isNull(await provider.connection.getAccountInfo(f.duel), "cancelled room is closed");
     assert.equal((await provider.connection.getTokenAccountBalance(f.sellerNft)).value.amount, "1", "seller receives the NFT");
+  });
+
+  it("Cancel listing sweeps a donated vault lamport to the seller", async () => {
+    const f = await createAuctionFixture(false);
+    await donateOneLamport(f.vault);
+    await new Promise((resolve) => setTimeout(resolve, 61_000));
+    const tracked = [f.seller.publicKey, f.bidderA.publicKey, wallet.publicKey, f.vault, f.duel, f.vaultNft];
+    const before = await readBalances(tracked);
+    const duelRent = before[4]; const vaultNftRent = before[5];
+    const signature = await program.methods.cancelListing().accountsPartial({
+      caller: wallet.publicKey, seller: f.seller.publicKey, duel: f.duel, vault: f.vault,
+      nftMint: f.mint, vaultNftAccount: f.vaultNft, sellerNftAccount: f.sellerNft,
+      bidderA: f.bidderA.publicKey, tokenProgram: TOKEN_PROGRAM_ID,
+      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId,
+    }).rpc();
+    await confirm(signature);
+
+    const { deltas, fee } = await assertConserved(signature, tracked, before);
+    assert.equal(deltas[0], duelRent + vaultNftRent + 1, "seller receives both escrow rents and the donation");
+    assert.equal(deltas[1], 10 * LAMPORTS_PER_SOL, "first bidder receives full deposit");
+    assert.equal(deltas[2], -fee, "provider pays the transaction fee");
+    assert.equal(deltas[3], -(10 * LAMPORTS_PER_SOL + 1), "vault refunds the deposit and sweeps the donation");
+    assert.equal(await provider.connection.getBalance(f.vault), 0, "vault has no leftover lamports");
+    assert.isNull(await provider.connection.getAccountInfo(f.duel));
   });
 });

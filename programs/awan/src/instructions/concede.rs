@@ -4,6 +4,37 @@ use anchor_spl::token::{self, CloseAccount, Token, TokenAccount, Transfer as Tok
 
 use crate::{state::*, AwanError};
 
+/// Send any unsolicited lamports left in the zero-data vault to the seller.
+/// This runs last so settlement and cancellation leave no reclaimable vault dust.
+pub(crate) fn sweep_vault_dust<'info>(
+    vault: AccountInfo<'info>,
+    seller: AccountInfo<'info>,
+    duel_key: Pubkey,
+    vault_bump: u8,
+) -> Result<()> {
+    require!(*vault.owner == System::id(), AwanError::DuelSettled);
+    require!(vault.data_len() == 0, AwanError::DuelSettled);
+    let remaining = vault.lamports();
+    if remaining > 0 {
+        let bump_seed = [vault_bump];
+        let signer_seeds: &[&[u8]] = &[b"vault", duel_key.as_ref(), &bump_seed];
+        let signer = &[signer_seeds];
+        system_program::transfer(
+            CpiContext::new_with_signer(
+                System::id(),
+                system_program::Transfer {
+                    from: vault.clone(),
+                    to: seller.clone(),
+                },
+                signer,
+            ),
+            remaining,
+        )?;
+    }
+    require!(vault.lamports() == 0, AwanError::DuelSettled);
+    Ok(())
+}
+
 /// Shared final payout and NFT movement for normal expiry settlement and concede.
 pub(crate) fn settle_payout<'info>(
     duel: &Duel,
@@ -104,11 +135,12 @@ pub(crate) fn settle_payout<'info>(
         Token::id(),
         CloseAccount {
             account: vault_nft_account.to_account_info(),
-            destination: seller,
+            destination: seller.clone(),
             authority: vault,
         },
         signer,
     ))?;
+    sweep_vault_dust(vault, seller, duel_key, vault_bump)?;
     Ok(())
 }
 
