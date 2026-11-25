@@ -83,6 +83,11 @@ button, input { font: inherit; }
 .awan-field-label { color:#83847a; }
 .awan-field-value { max-width:70%; overflow-wrap:anywhere; color:#c7c8be; text-align:right; font:10px 'DM Mono',monospace; }
 .awan-error { margin:11px 0 0; color:#f08d83; font-size:12px; line-height:1.5; }
+.approval-panel { display:flex; flex-wrap:wrap; align-items:center; gap:10px; width:100%; margin-top:12px; padding:14px; border:1px solid #d5f36a55; border-radius:12px; background:#d5f36a0b; }
+.approval-panel strong, .approval-panel p { flex-basis:100%; margin:0; }
+.mandate-card { margin-top:18px; }
+.mandate-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin:14px 0; }
+.mandate-output { display:block; box-sizing:border-box; width:100%; min-height:150px; margin:10px 0; padding:12px; border:1px solid #3d4035; border-radius:8px; background:#11120f; color:#d9e0c1; font:11px/1.5 monospace; resize:vertical; }
 .awan-settled-banner { margin:14px 0 0; padding:12px; border:1px solid #494064; border-radius:9px; background:#29243a; color:#c4b4ed; font-size:12px; }
 .concede-block { margin-top:22px; padding-top:19px; border-top:1px solid #303129; }
 .concede-block h2 { margin:0 0 9px; color:#d9b0a9; font-size:15px; }

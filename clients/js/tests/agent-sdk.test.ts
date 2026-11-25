@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Keypair, Transaction } from "@solana/web3.js";
-import { AwanClient, AwanSdkError, DuelView, proposeBid } from "../src/agent-sdk";
+import { AwanClient, AwanSdkError, AWAN_PROGRAM_ID, DuelView, proposeBid } from "../src/agent-sdk";
 import { AWAN_TOOL_DEFINITIONS, callAwanTool } from "../src/agent-tools";
 
 const key = () => Keypair.generate().publicKey.toBase58();
@@ -36,18 +36,26 @@ async function main() {
   const capped = proposeBid(baseRoom, { id: "m", agent, duel, cluster: "devnet", maxBid: 21n,
     perRaiseLimit: 10n, expiresAt: 9_999_999_999, revoked: false }, 2n);
   assert.equal(capped.action, "hold");
-  assert.equal(AWAN_TOOL_DEFINITIONS.length, 6);
+  assert.equal(AWAN_TOOL_DEFINITIONS.length, 8);
 
   const mockClient = {
+    programId: AWAN_PROGRAM_ID,
     getDuel: async () => baseRoom,
     buildRaise: () => new Transaction(),
   } as unknown as AwanClient;
   const toolResult = await callAwanTool({ client: mockClient, cluster: "devnet",
-    resolveMandate: async () => ({ id: "m", agent, duel, cluster: "devnet", maxBid: 21n,
+    authorizeMandate: async () => ({ id: "m", agent, duel, cluster: "devnet", maxBid: 21n,
       perRaiseLimit: 10n, expiresAt: 9_999_999_999, revoked: false }), execute: async () => "should-not-run" },
   "awan_place_bid", { duelAddress: duel, bidder: agent, amountLamports: "22", mandateId: "m" });
   assert.equal(toolResult.ok, false);
   if (!toolResult.ok) assert.equal(toolResult.error.code, "INVALID_INPUT");
+
+  const noExecution = await callAwanTool({ client: mockClient, cluster: "devnet",
+    authorizeMandate: async () => ({ id: "m", agent, duel, cluster: "devnet", maxBid: 50n,
+      perRaiseLimit: 10n, expiresAt: 9_999_999_999, revoked: false }) },
+  "awan_place_bid", { duelAddress: duel, bidder: agent, amountLamports: "21", mandateId: "m" });
+  assert.equal(noExecution.ok, false);
+  if (!noExecution.ok) assert.equal(noExecution.error.code, "EXECUTION_DISABLED");
 
   assert.throws(() => client.buildRaise({ bidder: "invalid", duel, newBid: 1n }), (error: unknown) => error instanceof AwanSdkError && error.code === "INVALID_INPUT");
   console.log("SDK unit checks passed: six unsigned builders, proposal cap, tool cap, schema count, and invalid input.");

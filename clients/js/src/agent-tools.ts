@@ -1,10 +1,13 @@
 import { Transaction } from "@solana/web3.js";
 import { AwanClient, AwanSdkError, AgentMandate, DuelView, proposeBid } from "./agent-sdk";
+import { MandateContext, MandateError, MandateV1, VerifiedMandate } from "./mandate";
 
 export const AWAN_TOOL_DEFINITIONS = [
   { name: "awan_list_duels", description: "List Awan auction rooms.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "awan_get_duel", description: "Read one auction room, including whose turn it is, the leading bid, and its deadline.", inputSchema: { type: "object", properties: { duelAddress: { type: "string", description: "Auction room address." } }, required: ["duelAddress"], additionalProperties: false } },
-  { name: "awan_propose_bid", description: "Read-only bid proposal constrained by an active mandate.", inputSchema: { type: "object", properties: { duelAddress: { type: "string" }, mandateId: { type: "string" }, minIncrementLamports: { type: "string", pattern: "^[1-9][0-9]*$" } }, required: ["duelAddress", "mandateId", "minIncrementLamports"], additionalProperties: false } },
+  { name: "awan_register_mandate", description: "Register a wallet-signed, room-scoped agent mandate. This does not send a Solana transaction.", inputSchema: { type: "object", properties: { mandate: { type: "object" }, signatureBase64: { type: "string" } }, required: ["mandate", "signatureBase64"], additionalProperties: false } },
+  { name: "awan_revoke_mandate", description: "Revoke a mandate using a wallet signature over its domain-separated revocation message.", inputSchema: { type: "object", properties: { mandateId: { type: "string" }, signatureBase64: { type: "string" } }, required: ["mandateId", "signatureBase64"], additionalProperties: false } },
+  { name: "awan_propose_bid", description: "Read-only bid proposal constrained by an active mandate.", inputSchema: { type: "object", properties: { duelAddress: { type: "string" }, agent: { type: "string" }, mandateId: { type: "string" }, minIncrementLamports: { type: "string", pattern: "^[1-9][0-9]*$" } }, required: ["duelAddress", "agent", "mandateId", "minIncrementLamports"], additionalProperties: false } },
   { name: "awan_place_bid", description: "Submit a raise only with a valid user approval or active mandate.", inputSchema: { type: "object", properties: { duelAddress: { type: "string" }, bidder: { type: "string" }, amountLamports: { type: "string", pattern: "^[1-9][0-9]*$" }, approvalId: { type: "string" }, mandateId: { type: "string" } }, required: ["duelAddress", "bidder", "amountLamports"], anyOf: [{ required: ["approvalId"] }, { required: ["mandateId"] }], additionalProperties: false } },
   { name: "awan_settle", description: "Settle an ended two-bidder auction room.", inputSchema: { type: "object", properties: { duelAddress: { type: "string" }, caller: { type: "string" } }, required: ["duelAddress", "caller"], additionalProperties: false } },
   { name: "awan_cancel_expired", description: "Cancel an expired listing that did not fill with two bidders.", inputSchema: { type: "object", properties: { duelAddress: { type: "string" }, caller: { type: "string" } }, required: ["duelAddress", "caller"], additionalProperties: false } },
@@ -14,7 +17,9 @@ type BidApproval = { duel: string; bidder: string; maxBid: bigint; perRaiseLimit
 export type AwanToolContext = {
   client: AwanClient;
   cluster: "devnet" | "localnet";
-  resolveMandate?: (id: string) => Promise<AgentMandate | null>;
+  authorizeMandate?: (id: string, context: MandateContext) => Promise<AgentMandate | null>;
+  registerMandate?: (mandate: MandateV1, signatureBase64: string) => Promise<VerifiedMandate>;
+  revokeMandate?: (id: string, signatureBase64: string) => Promise<void>;
   resolveApproval?: (id: string) => Promise<BidApproval | null>;
   execute?: (transaction: Transaction) => Promise<string>;
 };
@@ -49,17 +54,38 @@ export async function callAwanTool(context: AwanToolContext, name: string, rawAr
     if (name === "awan_list_duels") return { ok: true, data: (await context.client.listDuels()).map(jsonRoom) };
     if (name === "awan_get_duel") return { ok: true, data: jsonRoom(await context.client.getDuel(requiredString(args, "duelAddress"))) };
 
+    if (name === "awan_register_mandate") {
+      if (!context.registerMandate) throw new AwanSdkError("MANDATE_REQUIRED", "Mandate registration is not configured.");
+      const rawMandate = args.mandate;
+      if (!rawMandate || typeof rawMandate !== "object" || Array.isArray(rawMandate)) throw new AwanSdkError("INVALID_INPUT", "mandate must be an object.");
+      const signature = requiredString(args, "signatureBase64");
+      const registered = await context.registerMandate(rawMandate as MandateV1, signature);
+      return { ok: true, data: { mandateId: registered.id, owner: registered.owner, agent: registered.agent,
+        duel: registered.duel, cluster: registered.cluster, maxBidLamports: registered.maxBid.toString(),
+        perRaiseLimitLamports: registered.perRaiseLimit.toString(), expiresAt: registered.expiresAt } };
+    }
+
+    if (name === "awan_revoke_mandate") {
+      if (!context.revokeMandate) throw new AwanSdkError("MANDATE_REQUIRED", "Mandate revocation is not configured.");
+      await context.revokeMandate(requiredString(args, "mandateId"), requiredString(args, "signatureBase64"));
+      return { ok: true, data: { revoked: true } };
+    }
+
     if (name === "awan_propose_bid") {
       const duelAddress = requiredString(args, "duelAddress");
+      const agent = requiredString(args, "agent");
       const mandateId = requiredString(args, "mandateId");
       const increment = lamports(requiredString(args, "minIncrementLamports"), "minIncrementLamports");
-      if (!context.resolveMandate) throw new AwanSdkError("MANDATE_REQUIRED", "No mandate registry is configured; cannot verify an active mandate.");
-      const [room, mandate] = await Promise.all([context.client.getDuel(duelAddress), context.resolveMandate(mandateId)]);
-      if (!mandate || mandate.revoked || mandate.expiresAt <= Math.floor(Date.now() / 1000) || mandate.cluster !== context.cluster || mandate.duel !== room.address) {
-        throw new AwanSdkError("MANDATE_INVALID", "Mandate is missing, revoked, expired, or bound to a different cluster or room.");
-      }
-      const proposal = proposeBid(room, mandate, increment);
-      return { ok: true, data: { ...proposal, amount: proposal.amount?.toString() ?? null, mandateId } };
+      if (!context.authorizeMandate) throw new AwanSdkError("MANDATE_REQUIRED", "No signature-verifying mandate registry is configured.");
+      const room = await context.client.getDuel(duelAddress);
+      const mandate = await context.authorizeMandate(mandateId, { cluster: context.cluster,
+        program: context.client.programId.toBase58(), duel: room.address, agent });
+      if (!mandate) throw new AwanSdkError("MANDATE_INVALID", "Mandate is missing or failed signature and scope verification.");
+      const verifiedProposal = proposeBid(room, mandate, increment);
+      if (verifiedProposal.amount !== undefined) await context.authorizeMandate(mandateId, { cluster: context.cluster,
+        program: context.client.programId.toBase58(), duel: room.address, agent,
+        amountLamports: verifiedProposal.amount, currentBidLamports: room.currentBid });
+      return { ok: true, data: { ...verifiedProposal, amount: verifiedProposal.amount?.toString() ?? null, mandateId } };
     }
 
     if (name === "awan_place_bid") {
@@ -72,11 +98,11 @@ export async function callAwanTool(context: AwanToolContext, name: string, rawAr
       const room = await context.client.getDuel(duelAddress);
       let maxBid: bigint; let perRaiseLimit: bigint;
       if (mandateId) {
-        if (!context.resolveMandate) throw new AwanSdkError("MANDATE_REQUIRED", "No mandate registry is configured.");
-        const mandate = await context.resolveMandate(mandateId);
-        if (!mandate || mandate.revoked || mandate.expiresAt <= Math.floor(Date.now() / 1000) || mandate.cluster !== context.cluster || mandate.duel !== room.address || mandate.agent !== bidder) {
-          throw new AwanSdkError("MANDATE_INVALID", "Mandate is missing, revoked, expired, or bound to a different bidder, cluster, or room.");
-        }
+        if (!context.authorizeMandate) throw new AwanSdkError("MANDATE_REQUIRED", "No signature-verifying mandate registry is configured.");
+        const mandate = await context.authorizeMandate(mandateId, { cluster: context.cluster,
+          program: context.client.programId.toBase58(), duel: room.address, agent: bidder,
+          amountLamports: amount, currentBidLamports: room.currentBid });
+        if (!mandate) throw new AwanSdkError("MANDATE_INVALID", "Mandate is missing or failed signature, scope, expiry, or cap verification.");
         maxBid = mandate.maxBid; perRaiseLimit = mandate.perRaiseLimit;
       } else {
         if (!context.resolveApproval) throw new AwanSdkError("APPROVAL_REQUIRED", "Approval verification is not configured.");
@@ -102,5 +128,8 @@ export async function callAwanTool(context: AwanToolContext, name: string, rawAr
       return { ok: true, data: { signature: await context.execute(transaction) } };
     }
     throw new AwanSdkError("INVALID_INPUT", `Unknown Awan tool: ${name}`);
-  } catch (error) { return failure(error); }
+  } catch (error) {
+    if (error instanceof MandateError) return { ok: false, error: error.toJSON() };
+    return failure(error);
+  }
 }

@@ -1,12 +1,28 @@
 import { createInterface } from "node:readline";
 import { clusterApiUrl, Connection } from "@solana/web3.js";
 import { AwanClient } from "../clients/js/src/agent-sdk";
+import { MandateRegistry } from "../clients/js/src/mandate";
 import { AWAN_TOOL_DEFINITIONS, callAwanTool } from "../clients/js/src/agent-tools";
 
 const cluster = process.env.AWAN_CLUSTER ?? "devnet";
 if (cluster !== "devnet" && cluster !== "localnet") throw new Error("AWAN_CLUSTER must be devnet or localnet.");
 const endpoint = process.env.AWAN_RPC_URL ?? (cluster === "localnet" ? "http://127.0.0.1:8899" : clusterApiUrl("devnet"));
-const context = { client: new AwanClient(new Connection(endpoint, "confirmed")), cluster } as const;
+const client = new AwanClient(new Connection(endpoint, "confirmed"));
+const mandates = new MandateRegistry();
+const context = {
+  client,
+  cluster,
+  authorizeMandate: async (id: string, scope: Parameters<MandateRegistry["authorize"]>[1]) => mandates.authorize(id, scope),
+  registerMandate: async (mandate: import("../clients/js/src/mandate-format").MandateV1, signatureBase64: string) => {
+    const room = await client.getDuel(mandate.duel);
+    return mandates.register(mandate, signatureBase64, {
+      cluster,
+      program: client.programId.toBase58(),
+      duel: room.address,
+    });
+  },
+  revokeMandate: async (id: string, signatureBase64: string) => mandates.revoke(id, signatureBase64),
+} as const;
 
 function respond(id: unknown, result: unknown) { process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`); }
 function respondError(id: unknown, code: number, message: string) { process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } })}\n`); }
@@ -29,4 +45,4 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   } else respondError(id, -32601, `Unsupported method: ${String(method)}`);
 });
 
-process.stderr.write(`Awan MCP tools ready on ${cluster}; reads use ${endpoint}. Transaction execution is disabled until an approval/mandate verifier and signer are injected.\n`);
+process.stderr.write(`Awan MCP tools ready on ${cluster}; reads use ${endpoint}. Signed mandates are verified in memory; the registry resets on restart. Transaction execution is disabled.\n`);

@@ -5,6 +5,8 @@ import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { useAwanProgram } from "./Useawanprogram";
 import { NETWORK_LABEL } from "./SolanaProvider";
+import { AskFirstQueue, AskFirstRequest } from "../../clients/js/src/ask-first";
+import { createMandateMessage, MandateV1 } from "../../clients/js/src/mandate-format";
 import "./App.css";
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
@@ -102,7 +104,7 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 const App: FC = () => {
-  const { publicKey, connected } = useWallet();
+  const { publicKey, connected, signMessage } = useWallet();
   const { connection } = useConnection();
   const program = useAwanProgram();
 
@@ -119,6 +121,13 @@ const App: FC = () => {
 
   const [raising, setRaising] = useState(false);
   const [raiseError, setRaiseError] = useState<string | null>(null);
+  const [askFirstQueue] = useState(() => new AskFirstQueue());
+  const [pendingRaiseApproval, setPendingRaiseApproval] = useState<AskFirstRequest | null>(null);
+  const [mandateAgent, setMandateAgent] = useState("");
+  const [mandateMaxBid, setMandateMaxBid] = useState("4");
+  const [mandatePerRaise, setMandatePerRaise] = useState("1");
+  const [signedMandate, setSignedMandate] = useState<string | null>(null);
+  const [mandateError, setMandateError] = useState<string | null>(null);
   const [conceding, setConceding] = useState(false);
   const [concedeError, setConcedeError] = useState<string | null>(null);
 
@@ -426,16 +435,45 @@ const App: FC = () => {
 
   async function handleRaise(newBidLamports: BN) {
     setRaiseError(null);
-    if (!program || !publicKey) {
+    if (!publicKey || !duel) {
       setRaiseError("Connect a wallet first.");
       return;
     }
     try {
+      const leading = duel.bidA.gte(duel.bidB) ? duel.bidA : duel.bidB;
+      const request = askFirstQueue.create({
+        owner: publicKey.toBase58(),
+        agent: publicKey.toBase58(),
+        duel: getDuelPda().toBase58(),
+        amountLamports: BigInt(newBidLamports.toString()),
+        currentBidLamports: BigInt(leading.toString()),
+        maxBidLamports: BigInt(duel.maxPrice.toString()),
+        maxPerRaiseLamports: BigInt(duel.maxPrice.toString()),
+        reasons: ["You selected this bid amount.", "It is bounded by the room maximum price."],
+        expiresAt: now + 120,
+      }, now);
+      setPendingRaiseApproval(request);
+    } catch (err: any) {
+      setRaiseError(err.message ?? "Could not create the approval request.");
+    }
+  }
+
+  async function approveRaise() {
+    setRaiseError(null);
+    const request = pendingRaiseApproval;
+    if (!request || !program || !publicKey || request.owner !== publicKey.toBase58()) {
+      setRaiseError("The pending bid approval no longer matches the connected wallet.");
+      return;
+    }
+    try {
+      askFirstQueue.resolve(request.id, publicKey.toBase58(), "approve", now);
+      askFirstQueue.consume(request.id, publicKey.toBase58(), now);
       setRaising(true);
       await program.methods
-        .raise(newBidLamports)
+        .raise(new BN(request.amountLamports.toString()))
         .accounts({ bidder: publicKey, duel: getDuelPda() })
         .rpc();
+      setPendingRaiseApproval(null);
       await loadDuel();
       await loadMarketplace();
     } catch (err: any) {
@@ -445,9 +483,52 @@ const App: FC = () => {
     }
   }
 
+  function rejectRaise() {
+    if (pendingRaiseApproval && publicKey) {
+      try { askFirstQueue.resolve(pendingRaiseApproval.id, publicKey.toBase58(), "reject", now); } catch { /* stale approval */ }
+    }
+    setPendingRaiseApproval(null);
+  }
+
+  async function createSignedMandate() {
+    setMandateError(null);
+    setSignedMandate(null);
+    if (!publicKey || !signMessage || !duel || !duelAddress || !program) {
+      setMandateError("Connect a wallet with message-signing support and load an auction room first.");
+      return;
+    }
+    try {
+      const endpoint = connection.rpcEndpoint.toLowerCase();
+      const cluster = endpoint.includes("localhost") || endpoint.includes("127.0.0.1") ? "localnet" :
+        endpoint.includes("devnet") ? "devnet" : null;
+      if (!cluster) throw new Error("Mandates currently support Devnet or Localnet only.");
+      const nonceBytes = new Uint8Array(16);
+      globalThis.crypto.getRandomValues(nonceBytes);
+      const nonce = [...nonceBytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+      const maxBidLamports = BigInt(solToLamports(mandateMaxBid).toString());
+      const maxPerRaiseLamports = BigInt(solToLamports(mandatePerRaise).toString());
+      if (maxBidLamports > BigInt(duel.maxPrice.toString())) throw new Error("Maximum bid cannot exceed this room's maximum price.");
+      if (maxPerRaiseLamports > maxBidLamports) throw new Error("Maximum increase per turn cannot exceed the total bid cap.");
+      const mandate: MandateV1 = {
+        version: 1, cluster, program: program.programId.toBase58(),
+        duel: getDuelPda().toBase58(), owner: publicKey.toBase58(), agent: new PublicKey(mandateAgent).toBase58(),
+        maxBidLamports: maxBidLamports.toString(),
+        maxPerRaiseLamports: maxPerRaiseLamports.toString(), expiresAt, nonce,
+      };
+      const message = createMandateMessage(mandate);
+      const signature = await signMessage(new TextEncoder().encode(message));
+      const signatureBase64 = btoa(String.fromCharCode(...signature));
+      setSignedMandate(JSON.stringify({ mandate, signatureBase64 }, null, 2));
+    } catch (err: any) {
+      setMandateError(err.message ?? "Could not sign the mandate.");
+    }
+  }
+
   async function handleConcede() {
     setConcedeError(null);
     if (!program || !duel || !publicKey || !isMyTurn || now >= duel.endsAt.toNumber()) return;
+    if (!window.confirm("Concede this auction? Your escrowed SOL will be refunded, and the other bidder receives the NFT and their standing bid is paid to the seller.")) return;
     const bidderA = duel.bidderA as PublicKey;
     const winner = bidderA.equals(publicKey) ? duel.bidderB : bidderA;
     const tokenProgram = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
@@ -688,10 +769,30 @@ const App: FC = () => {
                 {getRaiseOptions().length === 0 && <span className="hint">The maximum price has been reached. The auction will settle after its timer ends.</span>}
               </div>
               {raiseError && <p className="awan-error">{raiseError}</p>}
+              {pendingRaiseApproval && <div className="approval-panel" role="group" aria-label="Review bid approval">
+                <strong>Review before signing</strong>
+                <p>You are approving a bid of {(Number(pendingRaiseApproval.amountLamports) / LAMPORTS_PER_SOL).toFixed(4)} SOL in this auction room.</p>
+                <p className="hint">The connected wallet will still review and sign the Solana transaction. This approval expires in two minutes.</p>
+                <button className="awan-button awan-button-primary" onClick={approveRaise} disabled={raising || !isMyTurn}>{raising ? "Waiting for wallet…" : "Approve bid and open wallet"}</button>
+                <button className="awan-button" onClick={rejectRaise} disabled={raising}>Reject</button>
+              </div>}
               {concedeError && <p className="awan-error">{concedeError}</p>}
 
             </div>
           )}
+          {duel && publicKey && <div className="awan-card mandate-card">
+            <div className="section-heading"><div><span className="step-label">OPTIONAL AGENT PERMISSION</span><h2>Sign a bid mandate</h2></div><span className="heading-icon">✎</span></div>
+            <p className="hint">This message grants the named agent a limited, room-specific bid policy. It is not a transaction. Signing does not register it or give the agent your wallet keys.</p>
+            {!signMessage && <p className="hint">This wallet does not support message signing.</p>}
+            <div className="mandate-fields">
+              <label className="listing-field"><span>Agent wallet</span><input className="awan-input" value={mandateAgent} onChange={(event) => setMandateAgent(event.target.value)} placeholder="Agent public key" /></label>
+              <label className="listing-field"><span>Maximum total bid (SOL)</span><input className="awan-input" type="number" min="0.000000001" step="0.1" value={mandateMaxBid} onChange={(event) => setMandateMaxBid(event.target.value)} /></label>
+              <label className="listing-field"><span>Maximum increase per turn (SOL)</span><input className="awan-input" type="number" min="0.000000001" step="0.1" value={mandatePerRaise} onChange={(event) => setMandatePerRaise(event.target.value)} /></label>
+            </div>
+            <button className="awan-button" onClick={createSignedMandate} disabled={!signMessage}>Review message and sign mandate</button>
+            {mandateError && <p className="awan-error">{mandateError}</p>}
+            {signedMandate && <><p className="hint">Signed mandate payload. You can register it with the local MCP server using <code>awan_register_mandate</code>. The MCP registry is in-memory and clears when its process restarts.</p><textarea className="mandate-output" readOnly value={signedMandate} aria-label="Signed mandate JSON" /><button className="awan-button" onClick={() => navigator.clipboard.writeText(signedMandate)}>Copy signed mandate JSON</button></>}
+          </div>}
         </>
       ) : (
         <div className="awan-card listing-card">

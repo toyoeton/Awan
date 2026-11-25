@@ -11,6 +11,7 @@
     "sdk:test": "NO_DNA=1 npx ts-node clients/js/tests/agent-sdk.test.ts",
     "sdk:demo": "NO_DNA=1 npx ts-node scripts/sdk-demo.ts",
     "policy:test": "NO_DNA=1 npx ts-node clients/js/tests/policy.test.ts",
+    "mandate:test": "NO_DNA=1 npx ts-node clients/js/tests/mandate.test.ts",
     "agent:dry-run": "NO_DNA=1 npx ts-node scripts/agent-dry-run.ts",
     "mcp:server": "NO_DNA=1 npx ts-node scripts/awan-mcp.ts"
   },
