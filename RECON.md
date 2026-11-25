@@ -74,3 +74,12 @@
 - MCP initialize and `tools/list` smoke check: passed. With network access enabled, `npm run sdk:demo` read three Devnet rooms and produced a read-only `hold` proposal for the one active room because its 4 SOL leading bid had reached the room ceiling. It did not build, sign, or submit a transaction.
 - Localnet program build ran inside `npm run test:local`, and Rust unit tests passed. Integration deployment failed on the local Agave 3.1.10 validator with `Failed to parse ELF file: invalid file header`; no Anchor integration tests ran. A separate `anchor build` attempt first failed because `rustup` could not remove a toolchain under the read-only rustup path. The validator was stopped afterward. This differs from the older Agave 4.1.2 result recorded above; the active environment supplied 3.1.10 on this run.
 - The frontend build passed before SDK edits; the SDK is not imported by the frontend. Devnet was read-only throughout; no Devnet transactions or deployments were attempted.
+
+## Policy and dry-run
+
+- Added `clients/js/src/policy.ts` with pure `decide(state, mandate, strategy)`, four actions (`raise`, `hold`, `concede`, `none`), mandate/cluster/expiry checks, turn gating, patience, aggression, walk-away valuation, and bid/per-raise caps.
+- A cap or walk-away condition on the agent's active turn returns `concede`; `transactionForDecision` maps that action to the generated `concede` instruction builder. No policy path signs or sends.
+- `npm run policy:test`: passed 1,500 deterministic generated state combinations plus named cases for walk-away, cap-triggered concede mapping, patience, expiry, terminal state, and invalid strategy values.
+- `npm run agent:dry-run` on Devnet returned `concede` for the active room at its 4 SOL listing maximum and built one unsigned instruction in memory. Output confirmed `transactionSent: false`; no transaction was sent.
+- The 4 SOL ceiling is the room's on-chain `max_price` (`4,000,000,000` lamports) enforced by `raise`; it is not a fixed SDK default. The policy uses the lesser of strategy maxBid, mandate maxBid, and the room max_price.
+- Turn age is measured from when the dry-run process first observes the current turn; the program does not store a per-turn start timestamp, so patience is an off-chain approximation.
