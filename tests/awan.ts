@@ -15,6 +15,8 @@ import {
 import { PublicKey, Keypair, LAMPORTS_PER_SOL, SystemProgram, Transaction } from "@solana/web3.js";
 import NodeWallet from "@coral-xyz/anchor/dist/cjs/nodewallet";
 import { assert } from "chai";
+import { AwanClient } from "../clients/js/src/agent-sdk";
+import { runKeeper } from "../clients/js/src/keeper";
 
 describe("awan", () => {
   const provider = anchor.AnchorProvider.env();
@@ -597,5 +599,28 @@ describe("awan", () => {
     assert.equal(deltas[3], -(10 * LAMPORTS_PER_SOL + 1), "vault refunds the deposit and sweeps the donation");
     assert.equal(await provider.connection.getBalance(f.vault), 0, "vault has no leftover lamports");
     assert.isNull(await provider.connection.getAccountInfo(f.duel));
+  });
+
+  it("Localnet keeper finalizes an expired duel and cancels an expired one-bidder listing", async () => {
+    const twoBidders = await createAuctionFixture(true);
+    const oneBidder = await createAuctionFixture(false);
+    await new Promise((resolve) => setTimeout(resolve, 61_000));
+    const results = await runKeeper({
+      cluster: "localnet",
+      connection: provider.connection,
+      client: new AwanClient(provider.connection),
+      payer: wallet.payer,
+      send: true,
+      maxTransactions: 2,
+      delayMs: 0,
+      minBalanceLamports: 0,
+      maxSpendLamports: 5_000_000,
+      duelAddresses: [twoBidders.duel.toBase58(), oneBidder.duel.toBase58()],
+    });
+    assert.equal(results.length, 2);
+    assert.isTrue(results.every((result) => result.result === "sent"));
+    assert.deepEqual(new Set(results.map((result) => result.action)), new Set(["finalize", "cancel_expired"]));
+    assert.isNull(await provider.connection.getAccountInfo(twoBidders.duel), "keeper finalized and closed the duel");
+    assert.isNull(await provider.connection.getAccountInfo(oneBidder.duel), "keeper cancelled and closed the listing");
   });
 });
