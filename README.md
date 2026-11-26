@@ -63,6 +63,8 @@ npm --prefix app ci
 npm run build
 ```
 
+`npm run build` targets sBPF v0 for the Devnet-compatible artifact. Before any program deployment, inspect the target and ELF Flags with `npm run deploy:devnet`. That command is inspection-only unless `--send` is supplied; `npm run deploy:devnet -- --send` submits a Devnet deployment and must only be run when you intend to write on-chain.
+
 For the frontend, use Devnet by default or set `VITE_SOLANA_RPC_ENDPOINT` before starting Vite:
 
 ```sh
@@ -87,7 +89,7 @@ The current environment's Agave 3.1.10 validator previously rejected the produce
 
 ## Demo commands
 
-All demo commands accept only Devnet or Localnet. They default to simulation and send nothing. Add `--send` to submit the simulated transaction. Use `AWAN_CLUSTER=localnet` for a local validator; Devnet is the default. `AWAN_RPC_URL` must identify the selected cluster. Demo keypairs and the room registry stay under ignored `.keys/` paths.
+All demo and keeper commands accept only Devnet or Localnet. CLI Devnet mode accepts the official `api.devnet.solana.com` endpoint; Localnet must use loopback. Commands default to simulation and send nothing. Add `--send` to submit the simulated transaction. Use `AWAN_CLUSTER=localnet` for a local validator; Devnet is the default. Demo keypairs and the room registry stay under ignored `.keys/` paths.
 
 Mint classic SPL one-of-one NFTs (no Metaplex metadata):
 
@@ -135,3 +137,7 @@ Reset finalizes ended two-bidder rooms and cancels expired one-bidder listings. 
 3. Add durable, concurrency-safe mandate nonce and revocation state, authentication, and an audited agent signing service.
 4. Add Token-2022 and Metaplex Core support with explicit transfer and metadata handling.
 5. Complete a mainnet checklist: independent program and agent-service audits, key custody and recovery, persistent authorization, RPC/indexer reliability, monitoring and incident response, economic review, and staged deployment/upgrade rehearsal.
+
+## Project provenance
+
+The repository history shows the basic auction protocol in October 2026, before the current agent work. Agent SDK/policy/mandate/keeper work and the current turn-based concede settlement changes were added in November 2026. An earlier concede implementation also appears in the October history. The team should describe that chronology accurately and confirm that the event's rules permit pre-existing protocol work; the event name and official eligibility rules have not been provided here.

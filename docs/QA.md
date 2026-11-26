@@ -6,13 +6,13 @@ This is a record of checks actually run for the current working tree. Unit tests
 
 | Area | Command / test | Coverage | Result |
 | --- | --- | --- | --- |
-| Build | `npm run build` | Anchor/SBF build and React/Vite production build | **PASS**. Anchor build succeeded. Vite warns the minified app bundle is over 500 kB (about 1.03 MB). |
+| Build | `npm run build` | Anchor/SBF v0 build and React/Vite production build | **PASS**. In this audit, `anchor build --arch v0` and the app production build passed. Vite warns the minified app bundle is over 500 kB (about 1.03 MB). |
 | Static checks | `npm run lint` | Clippy, TypeScript QA/app type checks, `git diff --check` | **PASS**. Clippy suppresses only the existing `clippy::too_many_arguments` lint on shared `settle_payout`; the helper takes 11 explicit account/state arguments. |
 | SDK builders | `npm run sdk:test` | Six unsigned builders, proposal caps, bad inputs, low-balance signer failure | **PASS**. |
 | Policy | `npm run policy:test` | 1,500 generated states, off-turn gating, max/per-raise limits, walk-away concede, expiry, patience, terminal rooms | **PASS**. |
 | Mandate and approval | `npm run mandate:test` | Signature, malformed amounts/nonces, expiry, caps, wrong scope, tampering, replay, revocation, repeated approve/consume | **PASS**. |
 | Keeper | `npm run keeper:test` | Expired finalize/cancel, active/settled skip, simulation failure, spend/rent caps, wrong cluster, ambiguous confirmation timeout and duplicate prevention | **PASS**. |
-| Demo operations | `npm run demo:test` | Mint constraints/instructions, cluster guard, fixed opponent, reset selection, simulation-before-send | **PASS**. |
+| Demo operations | `npm run demo:test` | Mint constraints/instructions, strict cluster endpoint guard, fixed opponent, reset selection, simulation-before-send | **PASS** after adding rejection for misleading Devnet hostnames and non-HTTP endpoints. |
 | Metadata and RPC abuse | `npm run security:test` | Prompt-injection strings kept as inert display text, URI protocol/private-host rejection, bounded exponential retry | **PASS**. |
 | Full agent duel | `tests/awan.ts`: `Localnet full agent duel follows policy, one-use approval, raise, concede, and settlement` | Fresh NFT, listing, both joins, deterministic Ask-first raise, counter-bid, policy concede, NFT transfer, payout and lamport conservation | **Type-checked; NOT RUN**. `npm run lint` type-checks this test file. The Localnet validator was unavailable. A prior Agave 3.1.10 attempt failed program deployment with `invalid file header`; run this test with the compatible Agave build/validator version. |
 | Other Anchor integration tests | `tests/awan.ts` | Program instruction and settlement cases | **NOT RUN in this QA pass**. `npm run verify` stopped at the Localnet guard before invoking Anchor tests. |
@@ -37,7 +37,7 @@ Start `solana-test-validator` in a separate terminal with the Agave version comp
 npm run verify
 ```
 
-The full agent-duel integration test deliberately takes time because the program enforces a 60-second minimum auction duration. TypeScript compilation is not evidence that the Anchor integration passed. Do not change `Anchor.toml` to Devnet to work around a missing Localnet validator.
+The full agent-duel integration test deliberately takes time because the program enforces a 60-second minimum auction duration. TypeScript compilation is not evidence that the Anchor integration passed. This environment has Solana/Agave 3.1.10, not the requested Agave 4.1.2. Do not change `Anchor.toml` to Devnet to work around a missing Localnet validator.
 
 ## Runtime status reflected by these checks
 
@@ -47,5 +47,7 @@ The full agent-duel integration test deliberately takes time because the program
 - The standalone keeper has an explicit send mode for expired two-bidder finalize and one-bidder cancellation. Its dry-run, simulation, caps, and mocked-RPC behavior are covered by unit tests; a live keeper send was not performed in this QA.
 - The NFT is delivered to the winning bidder wallet. No agent-wallet-to-owner forwarding feature exists. The browser disables external agent signing if its wallet differs from the connected wallet.
 - The program accepts only classic SPL mint NFTs with decimals 0, supply 1, and no mint or freeze authority. Devnet is the deployment/demo target and Localnet is for tests; mainnet is unsupported. The current source build has not been verified against the historical Devnet deployment reference.
+- Repository history shows the basic auction protocol in October 2026, earlier than the current November agent layer and turn-based concede settlement changes. An earlier concede implementation also appears in October. The applicable hackathon rules could not be checked because the event name/rule URL was not provided; confirm eligibility before submitting.
+- The post-build marker scan found no common private-key/API-token patterns in `app/dist`. `.keys/`, `test-ledger/`, `target/`, and `.env*` are ignored; local keypair files remain only in ignored directories and were not opened. The tracked git history scan found no common credential markers or secret-like file paths.
 
 `cargo fmt --all -- --check` was also inspected and reports formatting differences in existing Rust files. It is not part of `npm run lint`; no whole-program reformat was applied. The one Clippy exception is explicit in `scripts/lint.sh` and should be revisited if the payout helper is refactored.
