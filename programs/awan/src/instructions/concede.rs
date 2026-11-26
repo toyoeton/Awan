@@ -138,7 +138,7 @@ pub(crate) fn settle_payout<'info>(
         CloseAccount {
             account: vault_nft_account.to_account_info(),
             destination: seller.clone(),
-            authority: vault,
+            authority: vault.clone(),
         },
         signer,
     ))?;
