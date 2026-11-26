@@ -1,0 +1,51 @@
+# QA matrix
+
+This is a record of checks actually run for the current working tree. Unit tests use local mocks or pure policy functions. The Anchor integration suite was not run in this QA pass because no Localnet validator was available. No Devnet transactions were sent during this QA work.
+
+## Test matrix and current results
+
+| Area | Command / test | Coverage | Result |
+| --- | --- | --- | --- |
+| Build | `npm run build` | Anchor/SBF build and React/Vite production build | **PASS**. Anchor build succeeded. Vite warns the minified app bundle is over 500 kB (about 1.03 MB). |
+| Static checks | `npm run lint` | Clippy, TypeScript QA/app type checks, `git diff --check` | **PASS**. Clippy suppresses only the existing `clippy::too_many_arguments` lint on shared `settle_payout`; the helper takes 11 explicit account/state arguments. |
+| SDK builders | `npm run sdk:test` | Six unsigned builders, proposal caps, bad inputs, low-balance signer failure | **PASS**. |
+| Policy | `npm run policy:test` | 1,500 generated states, off-turn gating, max/per-raise limits, walk-away concede, expiry, patience, terminal rooms | **PASS**. |
+| Mandate and approval | `npm run mandate:test` | Signature, malformed amounts/nonces, expiry, caps, wrong scope, tampering, replay, revocation, repeated approve/consume | **PASS**. |
+| Keeper | `npm run keeper:test` | Expired finalize/cancel, active/settled skip, simulation failure, spend/rent caps, wrong cluster, ambiguous confirmation timeout and duplicate prevention | **PASS**. |
+| Demo operations | `npm run demo:test` | Mint constraints/instructions, cluster guard, fixed opponent, reset selection, simulation-before-send | **PASS**. |
+| Metadata and RPC abuse | `npm run security:test` | Prompt-injection strings kept as inert display text, URI protocol/private-host rejection, bounded exponential retry | **PASS**. |
+| Full agent duel | `tests/awan.ts`: `Localnet full agent duel follows policy, one-use approval, raise, concede, and settlement` | Fresh NFT, listing, both joins, deterministic Ask-first raise, counter-bid, policy concede, NFT transfer, payout and lamport conservation | **Type-checked; NOT RUN**. `npm run lint` type-checks this test file. The Localnet validator was unavailable. A prior Agave 3.1.10 attempt failed program deployment with `invalid file header`; run this test with the compatible Agave build/validator version. |
+| Other Anchor integration tests | `tests/awan.ts` | Program instruction and settlement cases | **NOT RUN in this QA pass**. `npm run verify` stopped at the Localnet guard before invoking Anchor tests. |
+| End-to-end gate | `npm run verify` | Runs `npm run build`, `npm run lint`, `npm run test:unit`, then `npm run test:local` | **PARTIAL, not fully passing**. Build, lint, and all six unit commands passed. `test-local.sh` refused to continue because `127.0.0.1:8899` was not running. |
+
+## Abuse-case mapping
+
+| Abuse case | Test or behavior |
+| --- | --- |
+| Prompt-injection text in NFT name/URI | `security.test.ts`: metadata name remains plain display text; prompt-like descriptions are dropped; executable/local/private URI forms are rejected. Metadata is not part of policy inputs. |
+| Malformed mandate | `mandate.test.ts`: invalid lamport amount, invalid nonce, and invalid signature encoding are rejected. |
+| Double approval click | `mandate.test.ts`: second `resolve` and second `consume` fail for the same one-use approval. |
+| Agent signer out of funds | `agent-sdk.test.ts`: mocked fee/rent funding error is surfaced as a structured RPC failure; no real low-balance transaction was attempted. |
+| RPC failure and retry | `security.test.ts`: retry attempts and exponential delay are bounded; SDK applies retries only to read-only RPC calls. Keeper watch backs off after run-level RPC errors. |
+| Duplicate transaction | `keeper.test.ts`: after a mocked send succeeds on chain but confirmation times out, a subsequent scan observes the closed room and does not resubmit. |
+
+## Running the complete gate
+
+Start `solana-test-validator` in a separate terminal with the Agave version compatible with the workspace SBF output. Create and fund the ignored `.keys/test-wallet.json` using the Localnet-only instructions in the README, then run:
+
+```sh
+npm run verify
+```
+
+The full agent-duel integration test deliberately takes time because the program enforces a 60-second minimum auction duration. TypeScript compilation is not evidence that the Anchor integration passed. Do not change `Anchor.toml` to Devnet to work around a missing Localnet validator.
+
+## Runtime status reflected by these checks
+
+- Ask-first is implemented in the browser: a one-use local approval is followed by a transaction signed by the connected wallet.
+- Wallet mandate signing is implemented in the UI; the signed payload is copied for MCP registration. MCP verification works in the process-local registry and does not itself authorize an on-chain delegate.
+- The MCP runtime has no transaction executor. Autopilot is recommendation-only; automatic agent bidding is disabled.
+- The standalone keeper has an explicit send mode for expired two-bidder finalize and one-bidder cancellation. Its dry-run, simulation, caps, and mocked-RPC behavior are covered by unit tests; a live keeper send was not performed in this QA.
+- The NFT is delivered to the winning bidder wallet. No agent-wallet-to-owner forwarding feature exists. The browser disables external agent signing if its wallet differs from the connected wallet.
+- The program accepts only classic SPL mint NFTs with decimals 0, supply 1, and no mint or freeze authority. Devnet is the deployment/demo target and Localnet is for tests; mainnet is unsupported. The current source build has not been verified against the historical Devnet deployment reference.
+
+`cargo fmt --all -- --check` was also inspected and reports formatting differences in existing Rust files. It is not part of `npm run lint`; no whole-program reformat was applied. The one Clippy exception is explicit in `scripts/lint.sh` and should be revisited if the payout helper is refactored.

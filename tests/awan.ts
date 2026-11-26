@@ -15,7 +15,9 @@ import {
 import { PublicKey, Keypair, LAMPORTS_PER_SOL, SystemProgram, Transaction } from "@solana/web3.js";
 import NodeWallet from "@coral-xyz/anchor/dist/cjs/nodewallet";
 import { assert } from "chai";
-import { AwanClient } from "../clients/js/src/agent-sdk";
+import { AwanClient, AgentMandate } from "../clients/js/src/agent-sdk";
+import { decide, PolicyStrategy, transactionForDecision } from "../clients/js/src/policy";
+import { AskFirstQueue } from "../clients/js/src/ask-first";
 import { runKeeper } from "../clients/js/src/keeper";
 
 describe("awan", () => {
@@ -457,6 +459,60 @@ describe("awan", () => {
     assert.equal(deltas[3], -fee, "provider pays the transaction fee");
     assert.equal(deltas[4], -20 * LAMPORTS_PER_SOL, "vault pays the two deposits");
     assert.equal((await provider.connection.getTokenAccountBalance(winnerAta)).value.amount, "1");
+  });
+
+  it("Localnet full agent duel follows policy, one-use approval, raise, concede, and settlement", async () => {
+    const f = await createAuctionFixture(true, new BN(3 * LAMPORTS_PER_SOL));
+    const client = new AwanClient(provider.connection);
+    const room = await client.getDuel(f.duel.toBase58());
+    const agent = f.bidderA.publicKey.toBase58();
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const maxBid = 4_500_000_000n;
+    const perRaiseLimit = 600_000_000n;
+    const mandate: AgentMandate = { id: "localnet-agent-duel", agent, duel: room.address, cluster: "localnet",
+      maxBid, perRaiseLimit, expiresAt: nowSeconds + 300, revoked: false };
+    const strategy: PolicyStrategy = { maxBid, valuation: 5_000_000_000n,
+      minIncrement: 500_000_000n, aggression: 0, patience: 0, walkAway: 0.8 };
+    const raiseDecision = decide({ room, cluster: "localnet", nowSeconds, secondsOnTurn: 0 }, mandate, strategy);
+    assert.equal(raiseDecision.action, "raise");
+    assert.equal(raiseDecision.amount, 3_500_000_000n);
+
+    const approvals = new AskFirstQueue();
+    const approval = approvals.create({ owner: agent, agent, duel: room.address, amountLamports: raiseDecision.amount!,
+      currentBidLamports: room.currentBid, maxBidLamports: maxBid, maxPerRaiseLamports: perRaiseLimit,
+      reasons: raiseDecision.reasons, expiresAt: nowSeconds + 60 }, nowSeconds);
+    approvals.resolve(approval.id, agent, "approve", nowSeconds);
+    approvals.consume(approval.id, agent, nowSeconds);
+    const raiseTransaction = transactionForDecision(client, room, mandate, raiseDecision);
+    assert.isNotNull(raiseTransaction);
+    await confirm(await client.execute(raiseTransaction!, f.bidderA));
+
+    await confirm(await client.raise({ bidder: f.bidderB.publicKey.toBase58(), duel: f.duel.toBase58(),
+      newBid: 4_100_000_000n }, f.bidderB));
+    const afterCounterbid = await client.getDuel(f.duel.toBase58());
+    const concedeDecision = decide({ room: afterCounterbid, cluster: "localnet", nowSeconds: Math.floor(Date.now() / 1000), secondsOnTurn: 0 }, mandate, strategy);
+    assert.equal(concedeDecision.action, "concede");
+    const concedeTransaction = transactionForDecision(client, afterCounterbid, mandate, concedeDecision);
+    assert.isNotNull(concedeTransaction);
+
+    const winnerAta = getAssociatedTokenAddressSync(f.mint, f.bidderB.publicKey);
+    const tracked = [f.seller.publicKey, f.bidderB.publicKey, f.bidderA.publicKey, wallet.publicKey,
+      f.vault, f.duel, f.vaultNft, winnerAta];
+    const before = await readBalances(tracked);
+    const duelRent = before[5]; const vaultNftRent = before[6];
+    const signature = await client.execute(concedeTransaction!, f.bidderA);
+    await confirm(signature);
+    const { deltas, fee } = await assertConserved(signature, tracked, before);
+    assert.equal(deltas[0], 4_100_000_000 + duelRent + vaultNftRent, "seller receives the standing bid and escrow rent");
+    assert.equal(deltas[1], 5_900_000_000, "winner receives unused deposit");
+    assert.equal(deltas[2], 10 * LAMPORTS_PER_SOL - fee, "agent receives its deposit less its transaction fee");
+    assert.equal(deltas[3], 0, "Anchor provider wallet did not pay this agent transaction fee");
+    assert.equal(deltas[4], -20 * LAMPORTS_PER_SOL, "escrow vault returns both deposits");
+    assert.equal(deltas[5], -duelRent, "auction room rent returns to seller");
+    assert.equal(deltas[6], -vaultNftRent, "escrow token-account rent returns to seller");
+    assert.equal((await provider.connection.getTokenAccountBalance(winnerAta)).value.amount, "1", "winner receives the NFT");
+    assert.isNull(await provider.connection.getAccountInfo(f.duel), "settlement closes the room");
+    assert.isNull(await provider.connection.getAccountInfo(f.vaultNft), "settlement closes NFT escrow");
   });
 
   it("Rejects a second concede after the room has closed", async () => {

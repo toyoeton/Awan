@@ -50,6 +50,13 @@ function main() {
   const registry = new MandateRegistry();
   const original = mandate();
   const signature = signMessage(owner, createMandateMessage(original));
+
+  const malformedAmount = mandate({ maxBidLamports: "one SOL" });
+  expectMandateError(() => registry.register(malformedAmount, signature, { cluster: "devnet", program, duel }, now), "INVALID_MANDATE");
+  expectMandateError(() => registry.register(mandate({ nonce: "short" }), signature,
+    { cluster: "devnet", program, duel }, now), "INVALID_MANDATE");
+  expectMandateError(() => registry.register(original, "not-base64", { cluster: "devnet", program, duel }, now), "INVALID_SIGNATURE");
+
   const registered = registry.register(original, signature, { cluster: "devnet", program, duel }, now);
   assert.equal(registered.owner, owner.publicKey.toBase58());
 
@@ -92,7 +99,10 @@ function main() {
     reasons: ["Within cap"], expiresAt: now + 60 }, now);
   assert.equal(queue.listPending(owner.publicKey.toBase58()).length, 1);
   assert.equal(queue.resolve(approval.id, owner.publicKey.toBase58(), "approve", now).status, "approved");
+  assert.throws(() => queue.resolve(approval.id, owner.publicKey.toBase58(), "approve", now), /already approved/,
+    "a rapid second approval click cannot resolve the same request twice");
   assert.equal(queue.consume(approval.id, owner.publicKey.toBase58(), now).status, "consumed");
+  assert.throws(() => queue.resolve(approval.id, owner.publicKey.toBase58(), "approve", now), /already consumed/);
   assert.throws(() => queue.consume(approval.id, owner.publicKey.toBase58(), now));
   assert.throws(() => queue.create({ owner: owner.publicKey.toBase58(), agent: agent.publicKey.toBase58(), duel,
     amountLamports: 1001n, currentBidLamports: 900n, maxBidLamports: 1000n, maxPerRaiseLamports: 100n,

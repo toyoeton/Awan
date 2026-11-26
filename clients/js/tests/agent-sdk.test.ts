@@ -58,6 +58,10 @@ async function main() {
   if (!noExecution.ok) assert.equal(noExecution.error.code, "EXECUTION_DISABLED");
 
   assert.throws(() => client.buildRaise({ bidder: "invalid", duel, newBid: 1n }), (error: unknown) => error instanceof AwanSdkError && error.code === "INVALID_INPUT");
+  const lowFundsClient = new AwanClient({ sendTransaction: async () => { throw new Error("insufficient funds for fee and rent"); } } as never);
+  await assert.rejects(() => lowFundsClient.execute(new Transaction(), Keypair.generate()),
+    (error: unknown) => error instanceof AwanSdkError && error.code === "RPC_ERROR" && /insufficient funds/.test(String(error.details)),
+    "agent wallet funding errors return a structured failure and are not silently retried");
   console.log("SDK unit checks passed: six unsigned builders, proposal cap, tool cap, schema count, and invalid input.");
 }
 

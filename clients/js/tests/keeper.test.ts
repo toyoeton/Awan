@@ -24,10 +24,12 @@ function dummyTransaction() {
   return new Transaction().add(new TransactionInstruction({ programId: SystemProgram.programId, keys: [], data: Buffer.alloc(0) }));
 }
 
-function harness(rooms: DuelView[], config: { simulationErrors?: number; feeLamports?: number; missingRecipientAta?: boolean; closeAfterFirstRead?: boolean } = {}) {
+function harness(rooms: DuelView[], config: { simulationErrors?: number; feeLamports?: number; missingRecipientAta?: boolean;
+  closeAfterFirstRead?: boolean; closeOnSend?: boolean; confirmationErrorAfterSend?: boolean } = {}) {
   const simulations: Array<{ tx: unknown; accounts: string[] }> = [];
   let sends = 0;
   let reads = 0;
+  let closed = false;
   const payerBalance = 100_000_000;
   const connection = {
     getBalance: async () => payerBalance,
@@ -51,13 +53,17 @@ function harness(rooms: DuelView[], config: { simulationErrors?: number; feeLamp
       return { context: { slot: 500 }, value: { err: failed ? { InstructionError: [0, "Custom"] } : null,
         logs: failed ? ["mock simulation failure"] : [], accounts } };
     },
-    sendRawTransaction: async () => { sends += 1; return "mock-signature"; },
-    confirmTransaction: async () => ({ context: { slot: 500 }, value: { err: null } }),
+    sendRawTransaction: async () => { sends += 1; if (config.closeOnSend) closed = true; return "mock-signature"; },
+    confirmTransaction: async () => {
+      if (config.confirmationErrorAfterSend) throw new Error("confirmation RPC timed out after submission");
+      return { context: { slot: 500 }, value: { err: null } };
+    },
   };
   const client = {
-    listDuels: async () => rooms,
+    listDuels: async () => closed ? [] : rooms,
     getDuel: async (address: string) => {
       reads += 1;
+      if (config.closeOnSend && closed) throw new AwanSdkError("ROOM_NOT_FOUND", "No active auction room exists.");
       if (config.closeAfterFirstRead && reads > 1) throw new AwanSdkError("ROOM_NOT_FOUND", "No active auction room exists.");
       return rooms.find((room) => room.address === address)!;
     },
@@ -120,6 +126,14 @@ async function main() {
   assert.equal(sentResults[0].result, "sent");
   assert.equal(sent.sends, 1);
   assert.match(sentResults[0].explorerUrl ?? "", /cluster=devnet/);
+
+  const duplicateAfterTimeout = harness([expiredTwo], { closeOnSend: true, confirmationErrorAfterSend: true });
+  duplicateAfterTimeout.options.send = true;
+  const timeoutResults = await runKeeper(duplicateAfterTimeout.options);
+  assert.equal(timeoutResults[0].result, "send_error", "confirmation timeout is reported without blind resend");
+  const retryResults = await runKeeper(duplicateAfterTimeout.options);
+  assert.equal(retryResults.length, 0, "the next run sees a closed room and skips it");
+  assert.equal(duplicateAfterTimeout.sends, 1, "a completed transaction is never submitted twice");
 
   const limited = harness([expiredTwo, expiredOne]);
   limited.options.maxTransactions = 1;

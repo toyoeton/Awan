@@ -13,6 +13,7 @@ import {
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
 import { AccountRole, createNoopSigner, type Address } from "@solana/kit";
+import { retryRpcRead } from "./retry";
 import {
   getCancelListingInstruction,
   getConcedeInstruction,
@@ -79,7 +80,7 @@ function publicKey(value: string, name: string): PublicKey {
 function asWeb3Instruction(instruction: any): TransactionInstruction {
   return new TransactionInstruction({
     programId: new PublicKey(instruction.programAddress),
-    keys: instruction.accounts.map(({ address, role }) => ({
+    keys: instruction.accounts.map(({ address, role }: { address: string; role: AccountRole }) => ({
       pubkey: new PublicKey(address),
       isSigner: role === AccountRole.READONLY_SIGNER || role === AccountRole.WRITABLE_SIGNER,
       isWritable: role === AccountRole.WRITABLE || role === AccountRole.WRITABLE_SIGNER,
@@ -131,10 +132,10 @@ export class AwanClient {
   async getDuel(addressInput: string): Promise<DuelView> {
     const address = publicKey(addressInput, "duel address");
     try {
-      const account = await this.connection.getAccountInfo(address, "confirmed");
+      const account = await retryRpcRead(() => this.connection.getAccountInfo(address, "confirmed"));
       if (!account) throw new AwanSdkError("ROOM_NOT_FOUND", `No active auction room exists at ${address.toBase58()}.`);
-      const slot = await this.connection.getSlot("confirmed");
-      const now = BigInt(await this.connection.getBlockTime(slot) ?? Math.floor(Date.now() / 1000));
+      const slot = await retryRpcRead(() => this.connection.getSlot("confirmed"));
+      const now = BigInt(await retryRpcRead(() => this.connection.getBlockTime(slot)) ?? Math.floor(Date.now() / 1000));
       return decodeRoom(address, account.owner, account.data, now, this.programId);
     } catch (error) {
       if (error instanceof AwanSdkError) throw error;
@@ -144,11 +145,11 @@ export class AwanClient {
 
   async listDuels(): Promise<DuelView[]> {
     try {
-      const slot = await this.connection.getSlot("confirmed");
-      const now = BigInt(await this.connection.getBlockTime(slot) ?? Math.floor(Date.now() / 1000));
-      const accounts = await this.connection.getProgramAccounts(this.programId, {
+      const slot = await retryRpcRead(() => this.connection.getSlot("confirmed"));
+      const now = BigInt(await retryRpcRead(() => this.connection.getBlockTime(slot)) ?? Math.floor(Date.now() / 1000));
+      const accounts = await retryRpcRead(() => this.connection.getProgramAccounts(this.programId, {
         commitment: "confirmed", filters: [{ dataSize: getDuelSize() }],
-      });
+      }));
       return accounts.flatMap(({ pubkey, account }) => {
         try { return [decodeRoom(pubkey, account.owner, account.data, now, this.programId)]; }
         catch { return []; }
