@@ -1,51 +1,137 @@
 # Awan
 
-Awan is a two-bidder NFT auction MVP on Solana. A seller lists an NFT into program-controlled escrow, two distinct buyers lock the room's maximum SOL amount, and they take turns raising bids. On settlement, the seller receives the winning bid, the winner receives the NFT and unused deposit, and the other bidder receives their deposit back.
+Awan is a two-bidder NFT auction marketplace on Solana. A seller lists an immutable classic SPL one-of-one NFT into program-controlled escrow, two distinct bidders lock the maximum SOL amount, and they take turns raising their bids. When the auction ends, anyone can submit settlement: the winner receives the NFT and unused deposit, the seller receives the winning bid, and the losing bidder receives their deposit back. A deterministic, optional agent can recommend a raise or concede within user-set limits; wallet signatures remain in control.
 
-## NFT listing requirements
+## Architecture
 
-The current program supports classic SPL Token one-of-one NFTs only. Before listing, the mint must have:
-
-- `decimals = 0`
-- `supply = 1`
-- no mint authority
-- no freeze authority
-
-Listings that fail these checks are rejected on chain. Metaplex metadata is used by the app for display when available; the auction program escrows the SPL token itself. Token-2022 and programmable NFT standards are not supported by this MVP.
-
-## Local development
-
-Use `npm run test:local` only with a local validator running and the disposable wallet at `.keys/test-wallet.json`. The test script refuses to use the cluster in `Anchor.toml`. The local Anchor integration suite must be run with the known-compatible Agave version described in `RECON.md`.
-
-## Keeper
-
-The keeper scans Awan rooms and handles only expired rooms: two-bidder rooms are finalized; unfilled or one-bidder listings are cancelled after their listing deadline. It reads expiry using the cluster block time.
-
-Dry-run is the default. It builds and simulates each eligible transaction, writes structured JSON logs, and sends nothing:
-
-```sh
-npm run keeper
+```mermaid
+flowchart TD
+  Seller[Seller wallet] -->|list NFT| App[React app and SDK]
+  A[Bidder A] -->|join, raise, concede| App
+  B[Bidder B] -->|join, raise, concede| App
+  App -->|signed instructions| Program[Awan Anchor program]
+  Program --> Room[Room PDA]
+  Program --> Vault[Escrow vault and NFT token account]
+  App --> Policy[Deterministic agent policy]
+  Policy -->|Ask first proposal| Approval[One-use approval]
+  Approval -->|owner approves| App
+  Policy -->|Autopilot preview| Mandate[Off-chain signed mandate verifier]
+  Mandate -. no transaction executor configured .-> Disabled[Execution disabled]
 ```
 
-Explicit sending requires `--send` and a keeper keypair supplied through `AWAN_KEEPER_SECRET_KEY` (JSON byte array), `AWAN_KEEPER_KEYPAIR`, or the ignored `.keys/keeper.json` path. The keypair is never read from a tracked repository file. The default cluster is Devnet; set `AWAN_CLUSTER=localnet` for a local validator. `AWAN_RPC_URL` can override the endpoint only when it matches that cluster.
+The auction program is the authority for room state, escrow, bid turns, and settlement. The JavaScript SDK provides typed room reads and unsigned builders. The frontend uses Phantom for user signatures. Agent policy lives off-chain and never selects an amount using NFT text or an LLM. The optional MCP mandate registry verifies a signed mandate but is in-memory, and no server-side transaction signer is enabled.
+
+## How people and agents interact
+
+1. A seller chooses a supported NFT, sets minimum and maximum prices, and lists it. The program moves the NFT into escrow.
+2. Two different buyers join and each deposits the full maximum price. They take turns raising their numeric bids.
+3. A buyer may concede on their turn. Otherwise, after the timer ends, anyone may settle the room.
+4. In **Ask first**, the deterministic policy can prepare a bounded raise or concede proposal. The user approves once in the UI; a raise still requires a transaction signature from the connected Phantom wallet. Rejecting or letting the approval expire prevents that action.
+5. The owner can sign a room- and cluster-scoped mandate with the connected wallet. The UI copies the mandate and signature for registration with the MCP server, which verifies the signature and scope. The registry is in-memory. Mandate verification and proposal tools work, but the MCP server has no transaction executor.
+6. **Autopilot** currently recommends an action and exposes a mandate/revoke flow; it does not submit transactions autonomously. Ask-first browser approval and mandates do not grant an on-chain delegate. Do not describe this MVP as unattended bidding.
+7. The separate keeper can find expired rooms and finalize two-bidder auctions or cancel expired one-bidder listings. It defaults to simulation; `--send` enables those specific settlement actions from a configured keeper keypair. It cannot raise, join, concede, or create listings.
+
+## Safety model and current limits
+
+- Only classic SPL Token mints with zero decimals, supply one, no mint authority, and no freeze authority are accepted by the program.
+- Each bidder escrows the room's full maximum SOL price. Raises change the stored bid; they do not transfer additional SOL.
+- The auction has exactly two bidder slots and a fixed turn order. Settlement is a separate transaction after expiry.
+- Agent limits and mandates are off-chain. They are not enforced by an on-chain delegate; the Ask-first browser queue is local and one-use.
+- The mandate registry is process-local and clears on restart. Agent transaction execution is disabled.
+- The app displays metadata as text and artwork only. Metadata names, descriptions, and URIs are untrusted and never enter an agent prompt.
+- The program supports only classic SPL NFTs with decimals 0, supply 1, and no mint or freeze authority. Token-2022, Metaplex Core, and programmable NFTs are unsupported.
+- The deployed/demo target is Devnet; Localnet is supported for tests and rehearsals. Mainnet is unsupported, and the current source build has not been verified against the recorded Devnet deployment.
+- Settlement sends the NFT to the winning bidder wallet. There is no agent-to-owner NFT forwarding feature. External agent signing is disabled in the browser MVP, so an agent wallet distinct from the connected wallet cannot submit browser bids.
+- Persistent agent authorization and an on-chain delegate are out of scope for this MVP.
+
+See [docs/SAFETY.md](docs/SAFETY.md) for the threat model and mitigations.
+
+## Program and transaction references
+
+- Program ID: [`8vZNXTex9JmPAADsTXVwwfTfVXUjbLBaTtassLD8dqvN`](https://explorer.solana.com/address/8vZNXTex9JmPAADsTXVwwfTfVXUjbLBaTtassLD8dqvN?cluster=devnet)
+- Last recorded Devnet deployment transaction: [`4p6NWvA958Pz3ne4JnGQcKtz45wVjq9Tr8hFEuKrpFza4QghUSTVMW3zhs86ijoiwJ1u3gstSsvBVUmbthmk7mUX`](https://explorer.solana.com/tx/4p6NWvA958Pz3ne4JnGQcKtz45wVjq9Tr8hFEuKrpFza4QghUSTVMW3zhs86ijoiwJ1u3gstSsvBVUmbthmk7mUX?cluster=devnet)
+
+That deployment reference is the one recorded in the earlier demo notes; it is **not evidence that the current branch's later program changes are deployed**. No current-build auction transaction has been verified for this release. Confirm the program bytes and rehearse a complete flow before presenting a Devnet auction as live.
+
+## Setup
+
+Requirements: Node.js, npm, Rust/Cargo, Solana CLI, Anchor CLI, and an Agave validator version compatible with the workspace SBF build.
 
 ```sh
-npm run keeper -- --send
-npm run keeper -- --watch --interval 30
-npm run keeper -- --watch --interval 30 --send --max-transactions 5 --delay-ms 1000
+npm ci
+npm --prefix app ci
+npm run build
 ```
 
-Configuration:
+For the frontend, use Devnet by default or set `VITE_SOLANA_RPC_ENDPOINT` before starting Vite:
 
-- `AWAN_KEEPER_MIN_BALANCE_LAMPORTS` sets the minimum wallet balance (default `50000000`, or `0.05 SOL`).
-- `AWAN_KEEPER_MAX_SPEND_LAMPORTS` caps the estimated fee plus one possible associated-token-account rent (default `5000000`, or `0.005 SOL`).
-- `AWAN_KEEPER_MAX_TRANSACTIONS` sets the maximum actions per run (default `5`); `--max-transactions` overrides it.
-- `AWAN_KEEPER_DELAY_MS` sets the delay between sends (default `1000`); `--delay-ms` overrides it.
+```sh
+npm --prefix app run dev
+VITE_SOLANA_RPC_ENDPOINT=http://127.0.0.1:8899 npm --prefix app run dev
+```
 
-The keeper account is the transaction fee payer. `finalize` can also charge it rent to create the winner's associated token account; cancellation can charge rent to create the seller's token account. Before sending, the keeper simulates and reserves the current rent-exempt amount even if the account exists at simulation time. It refuses the action if estimated caller spend exceeds the configured cap. These are permissionless program instructions: any signer can call them.
+The UI shows a Demo Mode banner on the configured Devnet or Localnet endpoint. The browser wallet remains the transaction signer.
 
-Keeper unit tests use mocked RPC. Structured logs include the auction room, action, simulation outcome, and seller/bidder/keeper balances before and after in SOL. `tests/awan.ts` also contains a localnet integration test that sends one finalize and one cancellation transaction against isolated rooms; run it manually with `npm run test:local` and the compatible Agave version. This test does not target Devnet.
+### Local tests
 
-## Agent safety
+`npm run verify` builds the Anchor program and app, runs Rust/TypeScript static checks, all unit suites, then the Localnet integration suite. Start `solana-test-validator` in a separate terminal and create the ignored disposable wallet `.keys/test-wallet.json` first. The test script explicitly selects Localnet and refuses to run if its validator is unavailable; it never uses the `Anchor.toml` Devnet default.
 
-The UI's bid approval is a local one-use prompt followed by the wallet's normal transaction review. Signed agent mandates are off-chain, room-scoped policy statements, not on-chain delegates. The MCP registry is memory-only and resets when the server restarts; MCP transaction execution remains disabled by default. Do not use the current mandate registry as production authorization storage.
+```sh
+mkdir -p .keys
+solana-keygen new --no-bip39-passphrase -o .keys/test-wallet.json
+solana airdrop 100 "$(solana address -k .keys/test-wallet.json)" --url localhost
+npm run verify
+```
+
+The current environment's Agave 3.1.10 validator previously rejected the produced SBF with `invalid file header`. Use a compatible Agave release if the local integration deploy fails. Do not switch the test cluster to Devnet.
+
+## Demo commands
+
+All demo commands accept only Devnet or Localnet. They default to simulation and send nothing. Add `--send` to submit the simulated transaction. Use `AWAN_CLUSTER=localnet` for a local validator; Devnet is the default. `AWAN_RPC_URL` must identify the selected cluster. Demo keypairs and the room registry stay under ignored `.keys/` paths.
+
+Mint classic SPL one-of-one NFTs (no Metaplex metadata):
+
+```sh
+npm run mint:nft -- <count> <owner-wallet-address>
+npm run mint:nft -- <count> <owner-wallet-address> --send
+```
+
+Create rooms from eligible, unlisted NFTs held by the seller wallet configured by `AWAN_DEMO_KEYPAIR` or `.keys/demo-wallet.json`:
+
+```sh
+npm run demo:seed
+npm run demo:seed -- --send
+```
+
+Run the fixed-strategy opponent using the ignored `.keys/opponent-wallet.json` or `AWAN_OPPONENT_KEYPAIR`:
+
+```sh
+npm run demo:opponent -- <auction-room-address>
+npm run demo:opponent -- <auction-room-address> --send
+```
+
+The opponent joins at the minimum, raises by 0.1 SOL, and concedes when the next raise would exceed its fixed price (default 1 SOL). It must be a funded wallet distinct from the seller.
+
+Reset eligible expired demo rooms recorded in `.keys/demo-state.json`:
+
+```sh
+npm run demo:reset
+npm run demo:reset -- --send
+```
+
+Reset finalizes ended two-bidder rooms and cancels expired one-bidder listings. It leaves active rooms untouched. See [docs/DEMO.md](docs/DEMO.md) for the presenter flow and [docs/QA.md](docs/QA.md) for the test matrix.
+
+## Verification commands
+
+- `npm run lint` — Clippy, TypeScript checks, and whitespace validation. The existing `settle_payout` helper has a documented Clippy argument-count exception.
+- `npm run test:unit` — SDK, policy, mandate, keeper, demo, and security unit tests.
+- `npm run test:local` — Anchor integration tests on a running Localnet validator.
+- `npm run verify` — build, lint, all unit tests, then Localnet integration tests.
+
+## Roadmap
+
+1. Deploy and verify the current program build on Devnet; rehearse the complete seller-to-winner path.
+2. Design and audit an on-chain mandate/delegate so scoped agent authority is enforceable by the program.
+3. Add durable, concurrency-safe mandate nonce and revocation state, authentication, and an audited agent signing service.
+4. Add Token-2022 and Metaplex Core support with explicit transfer and metadata handling.
+5. Complete a mainnet checklist: independent program and agent-service audits, key custody and recovery, persistent authorization, RPC/indexer reliability, monitoring and incident response, economic review, and staged deployment/upgrade rehearsal.
