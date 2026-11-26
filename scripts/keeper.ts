@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { resolve, relative, isAbsolute } from "node:path";
 import { clusterApiUrl, Connection, Keypair } from "@solana/web3.js";
 import { AwanClient, AwanSdkError } from "../clients/js/src/agent-sdk";
+import { assertDemoEndpoint } from "../clients/js/src/demo";
 import { assertKeeperCluster, runKeeper } from "../clients/js/src/keeper";
 
 type CliOptions = { send: boolean; watch: boolean; intervalSeconds: number; maxTransactions: number; delayMs: number };
@@ -72,11 +73,7 @@ async function main() {
   const cluster = process.env.AWAN_CLUSTER ?? "devnet";
   assertKeeperCluster(cluster);
   const endpoint = process.env.AWAN_RPC_URL ?? (cluster === "localnet" ? "http://127.0.0.1:8899" : clusterApiUrl("devnet"));
-  const lowerEndpoint = endpoint.toLowerCase();
-  if (lowerEndpoint.includes("mainnet") || (cluster === "localnet" && lowerEndpoint.includes("devnet")) ||
-      (cluster === "devnet" && (lowerEndpoint.includes("localhost") || lowerEndpoint.includes("127.0.0.1")))) {
-    throw new Error(`RPC endpoint does not match the configured ${cluster} cluster.`);
-  }
+  assertDemoEndpoint(cluster, endpoint);
   const payer = loadKeeper();
   const connection = new Connection(endpoint, "confirmed");
   const client = new AwanClient(connection);

@@ -7,10 +7,11 @@
     "buffer": "^6.0.3"
   },
   "scripts": {
-    "build": "NO_DNA=1 anchor build && npm --prefix app run build",
+    "build": "NO_DNA=1 anchor build --arch v0 && npm --prefix app run build",
     "lint": "bash scripts/lint.sh",
     "test:unit": "npm run sdk:test && npm run policy:test && npm run mandate:test && npm run keeper:test && npm run demo:test && npm run security:test",
     "verify": "bash scripts/verify.sh",
+    "deploy:devnet": "NO_DNA=1 bash scripts/deploy-devnet.sh",
     "test:local": "bash scripts/test-local.sh",
     "sdk:test": "NO_DNA=1 npx ts-node clients/js/tests/agent-sdk.test.ts",
     "sdk:demo": "NO_DNA=1 npx ts-node scripts/sdk-demo.ts",

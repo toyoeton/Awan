@@ -7,6 +7,7 @@ test-ledger
 .yarn
 .surfpool
 .keys/
+.env*
 
 # Local build output and private demo preparation notes
 app/dist/

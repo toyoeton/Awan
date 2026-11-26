@@ -59,7 +59,9 @@ function testClusterGuards() {
   assert.throws(() => assertDemoEndpoint("localnet", "https://api.devnet.solana.com"), /does not match/);
   assert.throws(() => assertDemoEndpoint("devnet", "http://localhost:8899"), /does not match/);
   assert.throws(() => assertDemoEndpoint("devnet", "https://api.mainnet-beta.solana.com"), /does not match/);
+  assert.throws(() => assertDemoEndpoint("devnet", "https://devnet.example"), /does not match/);
   assert.throws(() => assertDemoEndpoint("devnet", "https://rpc.example.com"), /does not match/);
+  assert.throws(() => assertDemoEndpoint("devnet", "ftp://api.devnet.solana.com"), /HTTP or HTTPS/);
 }
 
 function testOpponentStrategy() {

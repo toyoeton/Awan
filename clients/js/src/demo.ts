@@ -21,12 +21,16 @@ export function assertDemoCluster(cluster: string): asserts cluster is "devnet" 
 }
 
 export function assertDemoEndpoint(cluster: "devnet" | "localnet", endpoint: string): void {
-  let host: string;
-  try { host = new URL(endpoint).hostname.toLowerCase(); }
+  let url: URL;
+  try { url = new URL(endpoint); }
   catch { throw new Error("AWAN_RPC_URL must be a valid HTTP or HTTPS RPC URL."); }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error("AWAN_RPC_URL must use HTTP or HTTPS.");
+  }
   const isLocal = host === "localhost" || host === "127.0.0.1" || host === "::1";
-  if (host.includes("mainnet") || host.includes("testnet") || (cluster === "localnet" && !isLocal) ||
-      (cluster === "devnet" && (isLocal || !host.includes("devnet")))) {
+  const isOfficialDevnet = host === "api.devnet.solana.com";
+  if ((cluster === "localnet" && !isLocal) || (cluster === "devnet" && !isOfficialDevnet)) {
     throw new Error(`RPC endpoint does not match the configured ${cluster} cluster.`);
   }
 }
