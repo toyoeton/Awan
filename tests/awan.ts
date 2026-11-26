@@ -152,6 +152,7 @@ describe("awan", () => {
     supply: number;
     mintAuthorityRevoked: boolean;
     freezeAuthorityRevoked: boolean;
+    minimumPrice?: BN;
     expectedError: string;
   }) => {
     const mint = await createMint(provider.connection, wallet.payer, seller.publicKey,
@@ -169,7 +170,7 @@ describe("awan", () => {
     const [vaultAddress] = PublicKey.findProgramAddressSync(
       [Buffer.from("vault"), duelAddress.toBuffer()], program.programId,
     );
-    await expectProgramError(program.methods.createDuel(minPrice, maxPrice, new BN(60)).accountsPartial({
+    await expectProgramError(program.methods.createDuel(options.minimumPrice ?? minPrice, maxPrice, new BN(60)).accountsPartial({
       seller: seller.publicKey, nftMint: mint, duel: duelAddress, vault: vaultAddress,
       sellerNftAccount: sellerToken.address,
       vaultNftAccount: getAssociatedTokenAddressSync(mint, vaultAddress, true),
@@ -248,6 +249,11 @@ describe("awan", () => {
   it("Rejects NFT mints with nonzero decimals", async () => {
     await expectMintListingRejected({ decimals: 1, supply: 1, mintAuthorityRevoked: true,
       freezeAuthorityRevoked: true, expectedError: "InvalidMintDecimals" });
+  });
+
+  it("Rejects a zero minimum reserve", async () => {
+    await expectMintListingRejected({ decimals: 0, supply: 1, mintAuthorityRevoked: true,
+      freezeAuthorityRevoked: true, minimumPrice: new BN(0), expectedError: "BidBelowMin" });
   });
 
   it("Rejects NFT mints whose supply is not one", async () => {
