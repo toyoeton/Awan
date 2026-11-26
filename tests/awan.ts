@@ -48,11 +48,22 @@ describe("awan", () => {
   );
   const assertConserved = async (signature: string, keys: PublicKey[], before: number[]) => {
     const after = await readBalances(keys);
-    const transaction = await provider.connection.getTransaction(signature, {
-      commitment: "confirmed",
-      maxSupportedTransactionVersion: 0,
-    });
-    assert.isNotNull(transaction?.meta, "transaction metadata should include its fee");
+    let transaction: Awaited<ReturnType<typeof provider.connection.getTransaction>> = null;
+    let lastFetchError: unknown;
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      try {
+        transaction = await provider.connection.getTransaction(signature, {
+          commitment: "confirmed",
+          maxSupportedTransactionVersion: 0,
+        });
+      } catch (error) {
+        lastFetchError = error;
+      }
+      if (transaction?.meta) break;
+      if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    assert.isNotNull(transaction?.meta,
+      `transaction metadata was not available after 10 confirmed RPC reads for signature ${signature}${lastFetchError ? `; last RPC error: ${String(lastFetchError)}` : ""}`);
     const deltas = after.map((balance, index) => balance - before[index]);
     const totalDelta = deltas.reduce((sum, delta) => sum + delta, 0);
     assert.equal(totalDelta, -(transaction!.meta!.fee), "account deltas should equal the transaction fee outflow");

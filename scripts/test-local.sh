@@ -16,4 +16,7 @@ if ! solana cluster-version --url localhost >/dev/null 2>&1; then
 fi
 
 echo "Target cluster: localnet ($rpc)"
+if [[ -n "${TEST_GREP:-}" ]]; then
+  echo "Mocha grep: $TEST_GREP"
+fi
 NO_DNA=1 anchor test --skip-local-validator --provider.cluster localnet --provider.wallet "$wallet"
