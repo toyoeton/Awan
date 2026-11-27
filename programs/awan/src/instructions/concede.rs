@@ -49,6 +49,7 @@ pub(crate) fn settle_payout<'info>(
     vault_bump: u8,
     winning_bid: u64,
 ) -> Result<()> {
+    require!(winning_bid >= duel.min_price, AwanError::WinningBidBelowMin);
     let winner_refund = duel
         .max_price
         .checked_sub(winning_bid)

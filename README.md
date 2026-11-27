@@ -23,7 +23,7 @@ The auction program is the authority for room state, escrow, bid turns, and sett
 
 ## How people and agents interact
 
-1. A seller chooses a supported NFT, sets minimum and maximum prices, and lists it. The program moves the NFT into escrow.
+1. A seller chooses a supported NFT, sets a positive minimum bid and a maximum at least as high as the minimum, and lists it. The program moves the NFT into escrow. There is no additional SOL floor in the current program.
 2. Two different buyers join and each deposits the full maximum price. They take turns raising their numeric bids.
 3. A buyer may concede on their turn. Otherwise, after the timer ends, anyone may settle the room.
 4. In **Ask first**, the deterministic policy can prepare a bounded raise or concede proposal. The user approves once in the UI; a raise still requires a transaction signature from the connected Phantom wallet. Rejecting or letting the approval expire prevents that action.
@@ -34,7 +34,7 @@ The auction program is the authority for room state, escrow, bid turns, and sett
 ## Safety model and current limits
 
 - Only classic SPL Token mints with zero decimals, supply one, no mint authority, and no freeze authority are accepted by the program.
-- Each bidder escrows the room's full maximum SOL price. Raises change the stored bid; they do not transfer additional SOL.
+- Each bidder opens at or above the positive minimum bid, then escrows the room's full maximum SOL price. The maximum may equal the minimum. Raises change the stored bid; they do not transfer additional SOL. Settlement checks that the winning bid is at least the stored minimum.
 - The auction has exactly two bidder slots and a fixed turn order. Settlement is a separate transaction after expiry.
 - Agent limits and mandates are off-chain. They are not enforced by an on-chain delegate; the Ask-first browser queue is local and one-use.
 - The mandate registry is process-local and clears on restart. Agent transaction execution is disabled.

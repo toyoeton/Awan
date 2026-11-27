@@ -1,24 +1,24 @@
 # Awan pre-demo audit
 
-**Scope:** critical/high findings only. Reviewed current source and scripts on 27 Nov 2026. No program source was changed and no Devnet transaction was sent. The current Devnet state could not be read because this environment cannot resolve `api.devnet.solana.com`.
+**Scope:** critical/high findings only. Initial review was on 27 Nov 2026. The approved min-bid fix is now applied on `fix/min-bid`; builds and unit tests pass, but Localnet integration tests and Devnet deployment equivalence remain unverified. No Devnet transaction was sent. The current Devnet state could not be read because this environment cannot resolve `api.devnet.solana.com`.
 
 ## Findings
 
-### H-01 — Zero reserve permits a free NFT auction
+### H-01 — Zero reserve permits a free NFT auction — fixed in `fix/min-bid`
 
 - **Severity:** High
-- **Location:** `programs/awan/src/instructions/create_duel.rs:63`; `join_duel.rs:20–23`; `concede.rs:237–243`
-- **What happens / who is affected:** `create_duel` only requires `max_price > min_price`; it accepts `min_price = 0`. Both colluding bidders can join with `opening_bid = 0`. Bidder A has the first turn and can immediately concede. Bidder B receives the NFT while the seller receives a zero winning bid. The vault refunds deposits, but none of that is paid to the seller.
-- **Proof / repro:** Create a valid immutable one-of-one NFT listing with `min_price=0`, `max_price=1_000_000_000`; have two distinct bidders join at `opening_bid=0`; bidder A calls `concede`. The code's checks all pass, `bid_b` is zero, and `settle_payout` transfers zero to the seller. A test was added to `tests/awan.ts` expecting zero-reserve listing rejection; it is type-checked but could not be run without Localnet.
-- **Smallest fix:** Require `min_price > 0` in `create_duel`, then run the new rejection test and the full Localnet suite. **Do not apply until reviewed.**
-- **Status:** Program change is intentionally pending your review.
+- **Location:** `programs/awan/src/instructions/create_duel.rs:63–64`; `join_duel.rs`; shared payout in `concede.rs`
+- **What happened / who was affected:** Before this fix, `create_duel` allowed `min_price = 0`, so two bidders could join at zero and the first-turn bidder could concede. The seller would receive a zero winning bid while the other bidder received the NFT.
+- **Proof / repro:** The pre-fix `create_duel` checked only `max_price > min_price`; `join_duel` accepts an opening bid equal to zero when the stored minimum is zero; shared payout transferred the selected standing bid to the seller. New tests now assert the specific zero-minimum error, reject an inverted range, and check exact-minimum payouts and lamport conservation. Localnet execution is still unavailable.
+- **Fix:** `create_duel` now requires `min_price > 0` and `min_price <= max_price` with specific errors; shared settlement also rejects any winning bid below the stored reserve. The regression suite now checks zero and inverted ranges, immediate concede, and no-raise finalize. Localnet execution remains required.
+- **Status:** Fixed in this branch. `MinBidMustBePositive`, `MinBidAboveMax`, and a shared `WinningBidBelowMin` guard are generated into the IDL/client. Build and unit checks pass; integration cases still need a compatible Localnet run.
 
 ### H-02 — The normal build command targets sBPF v3, not the Devnet-compatible v0 artifact
 
 - **Severity:** High
 - **Location:** `package.json:10`; Anchor CLI default reported by `anchor build --help`
 - **What happens / who is affected:** `npm run build` invokes bare `anchor build`. Installed Anchor 1.2.0 defaults to `--arch v3`; the earlier deployment attempt in this project already failed because the Devnet loader did not enable the executable's required sBPF version. A successful default build therefore does not prove the artifact is deployable to the target cluster.
-- **Proof:** `anchor build --help` reports default architecture `v3`. `backup-awan-devnet.so` has ELF Flags `0x3`; `anchor build --arch v0` succeeded and produced Flags `0x0`. `target/deploy/awan.so` and `awan-devnet-v0.so` have the same SHA-256 in this checkout. The full v0 build was run during this audit.
+- **Proof:** The earlier `anchor build --help` reported default architecture `v3`; the earlier `backup-awan-devnet.so` had ELF Flags `0x3`. The current `npm run build` explicitly uses `--arch v0`, and the latest local artifact reports Flags `0x0`. The old `awan-devnet-v0.so` predates the min-bid change and must not be used as evidence for the current artifact.
 - **Smallest fix:** Make the named Devnet build use `anchor build --arch v0`; have any deployment command print and reject nonzero ELF Flags before it can deploy.
 - **Status:** Fixed outside `programs/`: `npm run build` now uses `--arch v0`; `npm run deploy:devnet` prints Flags and checks v0 before any explicit `--send`. The deploy command was not run with `--send`.
 
@@ -52,12 +52,12 @@
 
 - Program ID agrees in `declare_id!`, `Anchor.toml`, `target/idl/awan.json`, and the generated JS program/PDA sources: `8vZNXTex9JmPAADsTXVwwfTfVXUjbLBaTtassLD8dqvN`.
 - `NO_DNA=1 anchor build --arch v0`: **PASS**, Flags `0x0`; toolchain emitted non-fatal LTO/syscall warnings.
-- `npm run lint`: **PASS**; this type-checks the new zero-reserve test but does not execute Anchor tests.
+- `npm run build`: **PASS** for Anchor/SBF v0 and frontend. Non-fatal LTO/syscall warnings remain; Vite reports the existing ~1.03 MB minified chunk warning.
+- `npm run lint`: **PASS**; the new integration test source is type-checked, not executed.
 - `npm run test:unit`: **PASS** (SDK, policy, mandates/approvals, keeper, demo operations, metadata/RPC security).
-- `npm --prefix app run build`: **PASS**, with the existing ~1.03 MB minified chunk warning.
-- `npm run test:local`: **NOT RUN**; the guard refused because `127.0.0.1:8899` was unavailable. Installed validator is Agave 3.1.10; Agave 4.1.2 is not installed. No Anchor integration tests passed in this audit.
+- `npm run test:local`: **NOT RUN**; the guard refused because `127.0.0.1:8899` was unavailable. Installed validator is Agave 3.1.10; Agave 4.1.2 is not installed. No Anchor integration tests passed in this run.
 - Devnet program lookup: **UNAVAILABLE** due DNS failure. No Devnet transaction was sent.
-- On-chain checks reviewed statically: positive `min_price` would be enforced by `join_duel`; `finalize` and `concede` choose the same winner across the normal turn sequence; both reject/accept at the shared `ends_at` boundary (`concede` requires `<`, `finalize` requires `>=`). Deposits are fixed at `max_price`, and the shared payout returns the winning bidder's remainder and the other bidder's full deposit. Existing tests cover donation sweeps for concede/finalize/cancel, but were not run on-chain here.
+- On-chain checks reviewed statically: `create_duel` now enforces `0 < min_price <= max_price`; `join_duel` requires each opening bid to meet the minimum; `raise` must beat the other standing bid and cannot exceed max; shared payout checks the winning bid is at least min. `finalize` and `concede` use that same helper. Existing and new payout/conservation integration tests were not run on-chain here.
 
 ## Items requiring disclosure or follow-up
 
@@ -70,8 +70,7 @@
 
 ## Recommended order before recording
 
-1. Fix and test the zero-reserve rule; have the program change reviewed before editing `programs/`.
-2. Switch the default Devnet build to sBPF v0 and add a deploy-time Flags check.
-3. Bind mandates and Ask-first approvals to a unique room instance; add stale-approval/re-list tests.
-4. Verify RPC cluster identity by genesis hash and test wrong-cluster rejection.
-5. Run the full suite using the required Agave 4.1.2 Localnet, then verify deployed Devnet bytes from a networked machine. Record the demo only after both checks.
+1. Run the min-bid and full program integration suite on Localnet with the compatible Agave version.
+2. From a networked machine, verify the deployed Devnet program account and compare its bytes to the newly built artifact; confirm the upgrade authority.
+3. Only after those checks pass, decide whether an approved Devnet upgrade is needed and rehearse the seller-to-winner flow.
+4. Review the remaining documented limitations and record the video with a clear live/replay label.

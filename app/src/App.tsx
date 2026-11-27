@@ -310,8 +310,8 @@ const App: FC = () => {
       const minLamports = solToLamports(listingMinPrice);
       const maxLamports = solToLamports(listingMaxPrice);
       const durationSeconds = Number(listingDuration);
-      if (minLamports.lten(0) || maxLamports.lte(minLamports)) {
-        throw new Error("Enter a minimum above zero and a maximum higher than the minimum.");
+      if (minLamports.lten(0) || maxLamports.lt(minLamports)) {
+        throw new Error("Enter a minimum above zero and a maximum at least as high as the minimum.");
       }
       if (!Number.isInteger(durationSeconds) || durationSeconds < 60 || durationSeconds > 2_592_000) {
         throw new Error("Auction duration must be from 1 minute to 30 days.");

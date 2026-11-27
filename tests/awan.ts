@@ -96,6 +96,7 @@ describe("awan", () => {
   const createAuctionFixture = async (
     twoBidders = true,
     bidderBOpeningBid = new BN(3 * LAMPORTS_PER_SOL),
+    minimumPrice = minPrice,
   ): Promise<AuctionFixture> => {
     const fixture = {
       seller: Keypair.generate(),
@@ -123,7 +124,7 @@ describe("awan", () => {
     fixture.vaultNft = getAssociatedTokenAddressSync(fixture.mint, fixture.vault, true);
     await getOrCreateAssociatedTokenAccount(provider.connection, wallet.payer, fixture.mint, fixture.bidderA.publicKey);
     await getOrCreateAssociatedTokenAccount(provider.connection, wallet.payer, fixture.mint, fixture.bidderB.publicKey);
-    await program.methods.createDuel(minPrice, maxPrice, new BN(60)).accountsPartial({
+    await program.methods.createDuel(minimumPrice, maxPrice, new BN(60)).accountsPartial({
       seller: fixture.seller.publicKey,
       nftMint: fixture.mint,
       duel: fixture.duel,
@@ -134,7 +135,7 @@ describe("awan", () => {
       associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
     }).signers([fixture.seller]).rpc();
-    await program.methods.joinDuel(new BN(2 * LAMPORTS_PER_SOL)).accountsPartial({
+    await program.methods.joinDuel(minimumPrice).accountsPartial({
       bidder: fixture.bidderA.publicKey, duel: fixture.duel, vault: fixture.vault,
       systemProgram: SystemProgram.programId,
     }).signers([fixture.bidderA]).rpc();
@@ -153,6 +154,7 @@ describe("awan", () => {
     mintAuthorityRevoked: boolean;
     freezeAuthorityRevoked: boolean;
     minimumPrice?: BN;
+    maximumPrice?: BN;
     expectedError: string;
   }) => {
     const mint = await createMint(provider.connection, wallet.payer, seller.publicKey,
@@ -170,7 +172,7 @@ describe("awan", () => {
     const [vaultAddress] = PublicKey.findProgramAddressSync(
       [Buffer.from("vault"), duelAddress.toBuffer()], program.programId,
     );
-    await expectProgramError(program.methods.createDuel(options.minimumPrice ?? minPrice, maxPrice, new BN(60)).accountsPartial({
+    await expectProgramError(program.methods.createDuel(options.minimumPrice ?? minPrice, options.maximumPrice ?? maxPrice, new BN(60)).accountsPartial({
       seller: seller.publicKey, nftMint: mint, duel: duelAddress, vault: vaultAddress,
       sellerNftAccount: sellerToken.address,
       vaultNftAccount: getAssociatedTokenAddressSync(mint, vaultAddress, true),
@@ -200,6 +202,21 @@ describe("awan", () => {
       ...overrides,
     }).signers([signer]).rpc();
   };
+
+  const finalize = (fixture: AuctionFixture, winner: Keypair, loser: Keypair) => program.methods.finalize().accountsPartial({
+    caller: wallet.publicKey,
+    duel: fixture.duel,
+    vault: fixture.vault,
+    seller: fixture.seller.publicKey,
+    winner: winner.publicKey,
+    loser: loser.publicKey,
+    nftMint: fixture.mint,
+    vaultNftAccount: fixture.vaultNft,
+    winnerNftAccount: getAssociatedTokenAddressSync(fixture.mint, winner.publicKey),
+    tokenProgram: TOKEN_PROGRAM_ID,
+    associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+    systemProgram: SystemProgram.programId,
+  }).rpc();
 
   let duel: PublicKey;
   let vault: PublicKey;
@@ -253,7 +270,13 @@ describe("awan", () => {
 
   it("Rejects a zero minimum reserve", async () => {
     await expectMintListingRejected({ decimals: 0, supply: 1, mintAuthorityRevoked: true,
-      freezeAuthorityRevoked: true, minimumPrice: new BN(0), expectedError: "BidBelowMin" });
+      freezeAuthorityRevoked: true, minimumPrice: new BN(0), expectedError: "MinBidMustBePositive" });
+  });
+
+  it("Rejects a minimum reserve above the maximum", async () => {
+    await expectMintListingRejected({ decimals: 0, supply: 1, mintAuthorityRevoked: true,
+      freezeAuthorityRevoked: true, minimumPrice: maxPrice.addn(1), maximumPrice: maxPrice,
+      expectedError: "MinBidAboveMax" });
   });
 
   it("Rejects NFT mints whose supply is not one", async () => {
@@ -406,6 +429,52 @@ describe("awan", () => {
     const winnerToken = await provider.connection.getTokenAccountBalance(winnerAta);
     assert.equal(winnerToken.value.amount, "1", "winner receives the NFT");
     console.log("Concede conservation verified; fee", fee, "lamports");
+  });
+
+  it("Concede immediately after both join pays exactly min_price and conserves lamports", async () => {
+    const f = await createAuctionFixture(true, minPrice, minPrice);
+    const winnerAta = getAssociatedTokenAddressSync(f.mint, f.bidderB.publicKey);
+    const tracked = [f.seller.publicKey, f.bidderB.publicKey, f.bidderA.publicKey, wallet.publicKey,
+      f.vault, f.duel, f.vaultNft, winnerAta];
+    const before = await readBalances(tracked);
+    const duelRent = before[5]; const vaultNftRent = before[6];
+    const signature = await concede(f, f.bidderA);
+    await confirm(signature);
+
+    const { deltas, fee } = await assertConserved(signature, tracked, before);
+    assert.equal(deltas[0], minPrice.toNumber() + duelRent + vaultNftRent,
+      "seller receives exactly min_price plus the duel and escrow rent refunds");
+    assert.equal(deltas[1], maxPrice.toNumber() - minPrice.toNumber(), "winner receives unused deposit");
+    assert.equal(deltas[2], maxPrice.toNumber(), "conceder receives the full deposit");
+    assert.equal(deltas[3], -fee, "provider pays the transaction fee");
+    assert.equal(deltas[4], -2 * maxPrice.toNumber(), "vault returns both deposits");
+    assert.equal(deltas[5], -duelRent, "duel closes");
+    assert.equal(deltas[6], -vaultNftRent, "escrow token account closes");
+  });
+
+  it("Finalize with no raises pays exactly min_price and conserves lamports", async () => {
+    const f = await createAuctionFixture(true, minPrice, minPrice);
+    await new Promise((resolve) => setTimeout(resolve, 61_000));
+    const winnerAta = getAssociatedTokenAddressSync(f.mint, f.bidderB.publicKey);
+    assert.isNotNull(await provider.connection.getAccountInfo(winnerAta), "winner token account exists before finalize");
+    const tracked = [f.seller.publicKey, f.bidderB.publicKey, f.bidderA.publicKey, wallet.publicKey,
+      f.vault, f.duel, f.vaultNft, winnerAta];
+    const before = await readBalances(tracked);
+    const duelRent = before[5]; const vaultNftRent = before[6];
+    const signature = await finalize(f, f.bidderB, f.bidderA);
+    await confirm(signature);
+
+    const { deltas, fee } = await assertConserved(signature, tracked, before);
+    assert.equal(deltas[0], minPrice.toNumber() + duelRent + vaultNftRent,
+      "seller receives exactly min_price plus both rent refunds");
+    assert.equal(deltas[1], maxPrice.toNumber() - minPrice.toNumber(), "winner receives unused deposit");
+    assert.equal(deltas[2], maxPrice.toNumber(), "loser receives full deposit");
+    assert.equal(deltas[3], -fee, "caller pays the transaction fee");
+    assert.equal(deltas[7], 0, "existing winner token account has no lamport change");
+    assert.equal(deltas[4], -2 * maxPrice.toNumber(), "vault returns both deposits");
+    assert.equal(deltas[5], -duelRent, "duel closes");
+    assert.equal(deltas[6], -vaultNftRent, "escrow token account closes");
+    assert.equal((await provider.connection.getTokenAccountBalance(winnerAta)).value.amount, "1");
   });
 
   it("Concede sweeps a donated vault lamport to the seller", async () => {

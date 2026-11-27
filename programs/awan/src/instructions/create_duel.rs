@@ -60,7 +60,8 @@ impl<'info> CreateDuel<'info> {
         duration_seconds: i64,
         bumps: &CreateDuelBumps,
     ) -> Result<()> {
-        require!(max_price > min_price, AwanError::BidBelowMin);
+        require!(min_price > 0, AwanError::MinBidMustBePositive);
+        require!(min_price <= max_price, AwanError::MinBidAboveMax);
         require!((60..=2_592_000).contains(&duration_seconds), AwanError::InvalidDuration);
 
         self.duel.set_inner(Duel {

@@ -14,7 +14,7 @@ This is a record of checks actually run for the current working tree. Unit tests
 | Keeper | `npm run keeper:test` | Expired finalize/cancel, active/settled skip, simulation failure, spend/rent caps, wrong cluster, ambiguous confirmation timeout and duplicate prevention | **PASS**. |
 | Demo operations | `npm run demo:test` | Mint constraints/instructions, strict cluster endpoint guard, fixed opponent, reset selection, simulation-before-send | **PASS** after adding rejection for misleading Devnet hostnames and non-HTTP endpoints. |
 | Metadata and RPC abuse | `npm run security:test` | Prompt-injection strings kept as inert display text, URI protocol/private-host rejection, bounded exponential retry | **PASS**. |
-| Zero reserve regression | `tests/awan.ts`: `Rejects a zero minimum reserve` | Prevent a listing that permits two zero opening bids and a zero-price concede | **Type-checked; NOT RUN**. It is expected to fail against current program code; Localnet was unavailable. |
+| Minimum bid validation and payout | `tests/awan.ts`: zero minimum, minimum above maximum, immediate concede, no-raise finalize | Reject invalid listing ranges and prove both settlement paths pay exactly the positive reserve with conserved lamports | Added after the last localnet run; must be run with compatible Agave. |
 | Full agent duel | `tests/awan.ts`: `Localnet full agent duel follows policy, one-use approval, raise, concede, and settlement` | Fresh NFT, listing, both joins, deterministic Ask-first raise, counter-bid, policy concede, NFT transfer, payout and lamport conservation | **Type-checked; NOT RUN**. `npm run lint` type-checks this test file. The Localnet validator was unavailable. A prior Agave 3.1.10 attempt failed program deployment with `invalid file header`; run this test with the compatible Agave build/validator version. |
 | Other Anchor integration tests | `tests/awan.ts` | Program instruction and settlement cases | **NOT RUN in this QA pass**. `npm run verify` stopped at the Localnet guard before invoking Anchor tests. |
 | End-to-end gate | `npm run verify` | Runs `npm run build`, `npm run lint`, `npm run test:unit`, then `npm run test:local` | **PARTIAL, not fully passing**. Build, lint, and all six unit commands passed. `test-local.sh` refused to continue because `127.0.0.1:8899` was not running. |
@@ -38,7 +38,7 @@ Start `solana-test-validator` in a separate terminal with the Agave version comp
 npm run verify
 ```
 
-The full agent-duel integration test deliberately takes time because the program enforces a 60-second minimum auction duration. TypeScript compilation is not evidence that the Anchor integration passed. The new zero-reserve rejection test is also only type-checked and is expected to fail until the program check is approved and added. This environment has Solana/Agave 3.1.10, not the requested Agave 4.1.2. Do not change `Anchor.toml` to Devnet to work around a missing Localnet validator.
+The full agent-duel integration test deliberately takes time because the program enforces a 60-second minimum auction duration. TypeScript compilation is not evidence that the Anchor integration passed. The min-bid regression tests were added after the last localnet run and still need execution with compatible Agave. This environment has Solana/Agave 3.1.10, not the requested Agave 4.1.2. Do not change `Anchor.toml` to Devnet to work around a missing Localnet validator.
 
 ## Runtime status reflected by these checks
 

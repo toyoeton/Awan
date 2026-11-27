@@ -162,8 +162,8 @@ export class AwanClient {
   buildCreateListing(input: { seller: string; nftMint: string; minPrice: bigint; maxPrice: bigint; durationSeconds: bigint }): Transaction {
     const seller = publicKey(input.seller, "seller");
     const nftMint = publicKey(input.nftMint, "NFT mint");
-    if (input.minPrice <= 0n || input.maxPrice <= input.minPrice || input.durationSeconds < 60n || input.durationSeconds > 2_592_000n) {
-      throw new AwanSdkError("INVALID_INPUT", "Listing requires a positive minimum, a higher maximum, and duration from 60 to 2,592,000 seconds.");
+    if (input.minPrice <= 0n || input.maxPrice < input.minPrice || input.durationSeconds < 60n || input.durationSeconds > 2_592_000n) {
+      throw new AwanSdkError("INVALID_INPUT", "Listing requires a positive minimum, a maximum at least as high as the minimum, and duration from 60 to 2,592,000 seconds.");
     }
     const duel = deriveDuelAddress(nftMint, seller, this.programId);
     const vault = deriveVaultAddress(duel, this.programId);

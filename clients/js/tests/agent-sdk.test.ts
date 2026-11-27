@@ -23,6 +23,7 @@ function assertUnsigned(tx: Transaction) {
 
 async function main() {
   assertUnsigned(client.buildCreateListing({ seller, nftMint: mint, minPrice: 10n, maxPrice: 100n, durationSeconds: 60n }));
+  assertUnsigned(client.buildCreateListing({ seller, nftMint: mint, minPrice: 10n, maxPrice: 10n, durationSeconds: 60n }));
   assertUnsigned(client.buildJoinDuel({ bidder: bidderA, duel, openingBid: 10n }));
   assertUnsigned(client.buildRaise({ bidder: bidderA, duel, newBid: 21n }));
   assertUnsigned(client.buildConcede({ conceder: bidderA, room: baseRoom }));
@@ -58,6 +59,10 @@ async function main() {
   if (!noExecution.ok) assert.equal(noExecution.error.code, "EXECUTION_DISABLED");
 
   assert.throws(() => client.buildRaise({ bidder: "invalid", duel, newBid: 1n }), (error: unknown) => error instanceof AwanSdkError && error.code === "INVALID_INPUT");
+  assert.throws(() => client.buildCreateListing({ seller, nftMint: mint, minPrice: 0n, maxPrice: 10n, durationSeconds: 60n }),
+    (error: unknown) => error instanceof AwanSdkError && error.code === "INVALID_INPUT");
+  assert.throws(() => client.buildCreateListing({ seller, nftMint: mint, minPrice: 11n, maxPrice: 10n, durationSeconds: 60n }),
+    (error: unknown) => error instanceof AwanSdkError && error.code === "INVALID_INPUT");
   const lowFundsClient = new AwanClient({ sendTransaction: async () => { throw new Error("insufficient funds for fee and rent"); } } as never);
   await assert.rejects(() => lowFundsClient.execute(new Transaction(), Keypair.generate()),
     (error: unknown) => error instanceof AwanSdkError && error.code === "RPC_ERROR" && /insufficient funds/.test(String(error.details)),

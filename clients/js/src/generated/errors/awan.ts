@@ -34,6 +34,22 @@ export const AWAN_ERROR__INVALID_DURATION = 0x1777; // 6007
 export const AWAN_ERROR__AUCTION_STILL_OPEN = 0x1778; // 6008
 /** AuctionEnded: The auction deadline has passed. */
 export const AWAN_ERROR__AUCTION_ENDED = 0x1779; // 6009
+/** InvalidMintDecimals: NFT mint must have zero decimals. */
+export const AWAN_ERROR__INVALID_MINT_DECIMALS = 0x177a; // 6010
+/** InvalidMintSupply: NFT mint supply must be exactly one. */
+export const AWAN_ERROR__INVALID_MINT_SUPPLY = 0x177b; // 6011
+/** MintAuthorityNotRevoked: NFT mint authority must be revoked. */
+export const AWAN_ERROR__MINT_AUTHORITY_NOT_REVOKED = 0x177c; // 6012
+/** FreezeAuthorityNotRevoked: NFT freeze authority must be revoked. */
+export const AWAN_ERROR__FREEZE_AUTHORITY_NOT_REVOKED = 0x177d; // 6013
+/** SellerCannotBid: The seller cannot join their own auction as a bidder. */
+export const AWAN_ERROR__SELLER_CANNOT_BID = 0x177e; // 6014
+/** MinBidMustBePositive: The minimum bid must be greater than zero. */
+export const AWAN_ERROR__MIN_BID_MUST_BE_POSITIVE = 0x177f; // 6015
+/** MinBidAboveMax: The minimum bid cannot exceed the maximum bid. */
+export const AWAN_ERROR__MIN_BID_ABOVE_MAX = 0x1780; // 6016
+/** WinningBidBelowMin: The winning bid is below the minimum bid. */
+export const AWAN_ERROR__WINNING_BID_BELOW_MIN = 0x1781; // 6017
 
 export type AwanError =
   | typeof AWAN_ERROR__ALREADY_JOINED
@@ -43,9 +59,17 @@ export type AwanError =
   | typeof AWAN_ERROR__BID_BELOW_MIN
   | typeof AWAN_ERROR__DUEL_NOT_FULL
   | typeof AWAN_ERROR__DUEL_SETTLED
+  | typeof AWAN_ERROR__FREEZE_AUTHORITY_NOT_REVOKED
   | typeof AWAN_ERROR__INVALID_DURATION
+  | typeof AWAN_ERROR__INVALID_MINT_DECIMALS
+  | typeof AWAN_ERROR__INVALID_MINT_SUPPLY
+  | typeof AWAN_ERROR__MIN_BID_ABOVE_MAX
+  | typeof AWAN_ERROR__MIN_BID_MUST_BE_POSITIVE
+  | typeof AWAN_ERROR__MINT_AUTHORITY_NOT_REVOKED
   | typeof AWAN_ERROR__NOT_YOUR_TURN
-  | typeof AWAN_ERROR__RAISE_TOO_LOW;
+  | typeof AWAN_ERROR__RAISE_TOO_LOW
+  | typeof AWAN_ERROR__SELLER_CANNOT_BID
+  | typeof AWAN_ERROR__WINNING_BID_BELOW_MIN;
 
 let awanErrorMessages: Record<AwanError, string> | undefined;
 if (process.env["NODE_ENV"] !== "production") {
@@ -57,9 +81,17 @@ if (process.env["NODE_ENV"] !== "production") {
     [AWAN_ERROR__BID_BELOW_MIN]: `Opening bid must be at least the minimum price.`,
     [AWAN_ERROR__DUEL_NOT_FULL]: `Both bidders must join before the duel can start.`,
     [AWAN_ERROR__DUEL_SETTLED]: `This duel has already been settled.`,
+    [AWAN_ERROR__FREEZE_AUTHORITY_NOT_REVOKED]: `NFT freeze authority must be revoked.`,
     [AWAN_ERROR__INVALID_DURATION]: `Auction duration must be between one minute and thirty days.`,
+    [AWAN_ERROR__INVALID_MINT_DECIMALS]: `NFT mint must have zero decimals.`,
+    [AWAN_ERROR__INVALID_MINT_SUPPLY]: `NFT mint supply must be exactly one.`,
+    [AWAN_ERROR__MIN_BID_ABOVE_MAX]: `The minimum bid cannot exceed the maximum bid.`,
+    [AWAN_ERROR__MIN_BID_MUST_BE_POSITIVE]: `The minimum bid must be greater than zero.`,
+    [AWAN_ERROR__MINT_AUTHORITY_NOT_REVOKED]: `NFT mint authority must be revoked.`,
     [AWAN_ERROR__NOT_YOUR_TURN]: `It is not your turn.`,
     [AWAN_ERROR__RAISE_TOO_LOW]: `Raise amount must beat the other bidder's current bid.`,
+    [AWAN_ERROR__SELLER_CANNOT_BID]: `The seller cannot join their own auction as a bidder.`,
+    [AWAN_ERROR__WINNING_BID_BELOW_MIN]: `The winning bid is below the minimum bid.`,
   };
 }
 

@@ -1,6 +1,7 @@
 .anchor
 .DS_Store
 target
+target/**/*.so
 **/*.rs.bk
 node_modules
 test-ledger
@@ -13,3 +14,5 @@ test-ledger
 app/dist/
 **/*.tsbuildinfo
 DEMO_DAY.md
+/backup-*.so
+/awan-devnet-*.so

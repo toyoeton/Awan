@@ -46,6 +46,15 @@ pub enum AwanError {
 
     #[msg("The seller cannot join their own auction as a bidder.")]
     SellerCannotBid,
+
+    #[msg("The minimum bid must be greater than zero.")]
+    MinBidMustBePositive,
+
+    #[msg("The minimum bid cannot exceed the maximum bid.")]
+    MinBidAboveMax,
+
+    #[msg("The winning bid is below the minimum bid.")]
+    WinningBidBelowMin,
 }
 
 
