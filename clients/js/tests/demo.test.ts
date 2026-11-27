@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { Connection, Keypair, SystemProgram, Transaction } from "@solana/web3.js";
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { buildDemoNftMintTransaction } from "../src/demo-mint";
-import { assertDemoCluster, assertDemoEndpoint, chooseOpponentAction, isDemoMintEligible, resetAction } from "../src/demo";
+import { assertDemoCluster, assertDemoEndpoint, chooseOpponentAction, isDemoMintEligible, resetAction, retainActiveDemoRooms } from "../src/demo";
 import { DuelView } from "../src/agent-sdk";
 import { parseSendFlag, simulateAndMaybeSend } from "../../../scripts/demo-runtime";
 
@@ -83,6 +83,7 @@ function testResetSelection() {
   assert.equal(resetAction({ ...biddingRoom, status: "expired", rawStatus: "awaitingBidders" }), "cancel_expired");
   assert.equal(resetAction(biddingRoom), "skip");
   assert.equal(resetAction({ ...biddingRoom, status: "settled", rawStatus: "settled" }), "skip");
+  assert.deepEqual(retainActiveDemoRooms([{ duel: "active" }, { duel: "closed" }], ["active"]), [{ duel: "active" }]);
 }
 
 function testCommandFlags() {
@@ -123,7 +124,7 @@ async function main() {
   testResetSelection();
   testCommandFlags();
   await testSimulationGate();
-  console.log("Demo tests passed: cluster guards, mint rules, opponent strategy, reset selection, CLI flags, and simulation-before-send.");
+  console.log("Demo tests passed: cluster guards, mint rules, opponent strategy, reset selection/pruning, CLI flags, and simulation-before-send.");
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });

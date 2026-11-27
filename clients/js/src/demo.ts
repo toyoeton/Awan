@@ -71,3 +71,8 @@ export function resetAction(room: DuelView): "finalize" | "cancel_expired" | "sk
   if (room.rawStatus === "open" && room.status === "ended") return "finalize";
   return "skip";
 }
+
+export function retainActiveDemoRooms<T extends { duel: string }>(rooms: T[], activeAddresses: Iterable<string>): T[] {
+  const active = new Set(activeAddresses);
+  return rooms.filter(({ duel }) => active.has(duel));
+}

@@ -1,4 +1,5 @@
 import { AwanClient } from "../clients/js/src/agent-sdk";
+import { retainActiveDemoRooms } from "../clients/js/src/demo";
 import { runKeeper } from "../clients/js/src/keeper";
 import { createDemoRuntime, parseSendFlag, printMode, readDemoState, writeDemoState } from "./demo-runtime";
 
@@ -27,9 +28,8 @@ async function main() {
   });
   for (const outcome of outcomes) process.stdout.write(`${JSON.stringify({ event: "demo_reset", ...outcome })}\n`);
   if (send) {
-    const complete = new Set(outcomes.filter(({ result }) => result === "sent" || result === "already_processed" || result === "already_settled")
-      .map(({ duel }) => duel));
-    writeDemoState({ ...state, rooms: state.rooms.filter(({ duel }) => !complete.has(duel)) });
+    const active = await client.listDuels();
+    writeDemoState({ ...state, rooms: retainActiveDemoRooms(state.rooms, active.map(({ address }) => address)) });
   }
   process.stdout.write("Reset only finalizes ended two-bidder rooms and cancels expired one-bidder listings. Active rooms remain untouched until they expire or a bidder concedes.\n");
 }
