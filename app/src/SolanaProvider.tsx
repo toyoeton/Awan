@@ -6,9 +6,8 @@ import {
 import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import "@solana/wallet-adapter-react-ui/styles.css";
+import { RPC_ENDPOINT } from "./config";
 
-// Set VITE_SOLANA_RPC_ENDPOINT for local validator rehearsal; Devnet is default.
-const RPC_ENDPOINT = import.meta.env.VITE_SOLANA_RPC_ENDPOINT ?? "https://api.devnet.solana.com";
 export const NETWORK_LABEL = RPC_ENDPOINT.includes("127.0.0.1") || RPC_ENDPOINT.includes("localhost")
   ? "Solana Localnet"
   : RPC_ENDPOINT.includes("devnet")

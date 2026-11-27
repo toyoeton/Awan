@@ -94,6 +94,8 @@ npm --prefix app run dev
 VITE_SOLANA_RPC_ENDPOINT=http://127.0.0.1:8899 npm --prefix app run dev
 ```
 
+Copy `app/.env.example` to `app/.env.local` to configure the optional RPC endpoint and program ID. If either variable is unset, the app uses Devnet and the program address from `target/idl/awan.json`, and displays a visible configuration warning.
+
 The UI shows a Demo Mode banner on the configured Devnet or Localnet endpoint. The browser wallet remains the transaction signer.
 
 ### Local tests

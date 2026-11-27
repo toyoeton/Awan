@@ -9,6 +9,7 @@ test-ledger
 .surfpool
 .keys/
 .env*
+!**/.env.example
 
 # Local build output and private demo preparation notes
 app/dist/
