@@ -31,7 +31,7 @@ flowchart TD
   Mandate -. no transaction executor configured .-> Disabled[Execution disabled]
 ```
 
-The auction program is the authority for room state, escrow, bid turns, and settlement. The JavaScript SDK provides typed room reads and unsigned builders. The frontend discovers browser wallets through Wallet Standard and offers a separately named Phantom injected-adapter fallback for extension versions whose Standard Wallet connection fails. Agent policy lives off-chain and never selects an amount using NFT text or an LLM. The optional MCP mandate registry verifies a signed mandate but is in-memory, and no server-side transaction signer is enabled.
+The auction program is the authority for room state, escrow, bid turns, and settlement. The JavaScript SDK provides typed room reads and unsigned builders. The frontend discovers browser wallets through Wallet Standard; Phantom is supported through its current Standard Wallet provider, without registering a second legacy Phantom adapter. Agent policy lives off-chain and never selects an amount using NFT text or an LLM. The optional MCP mandate registry verifies a signed mandate but is in-memory, and no server-side transaction signer is enabled.
 
 ## How people and agents interact
 
