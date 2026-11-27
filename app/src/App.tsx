@@ -5,7 +5,7 @@ import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { useAwanProgram } from "./Useawanprogram";
 import { NETWORK_LABEL } from "./SolanaProvider";
-import { CONFIG_WARNINGS } from "./config";
+import { CONFIG_WARNING, IS_DEMO_MODE } from "./config";
 import { AskFirstQueue, AskFirstRequest } from "../../clients/js/src/ask-first";
 import { createMandateMessage, createMandateRevocationMessage, MandateV1 } from "../../clients/js/src/mandate-format";
 import { PolicyDecision, PolicyStrategy, decide } from "../../clients/js/src/policy";
@@ -868,8 +868,8 @@ const App: FC = () => {
         </div>
         <WalletMultiButton />
       </div>
-      {NETWORK_LABEL !== "Solana network" && <p className="demo-mode-banner" role="status">DEMO MODE · {NETWORK_LABEL}</p>}
-      {CONFIG_WARNINGS.map((warning) => <p className="config-warning" role="status" key={warning}>Configuration warning: {warning}</p>)}
+      {IS_DEMO_MODE && <p className="demo-mode-banner" role="status">DEMO MODE · {NETWORK_LABEL}</p>}
+      {CONFIG_WARNING && <p className="config-warning" role="status">Configuration warning: {CONFIG_WARNING}</p>}
 
       {connected && publicKey && (
         <p className="awan-wallet-line">

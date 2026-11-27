@@ -5,18 +5,18 @@
 body { margin: 0; min-width: 320px; min-height: 100vh; background: radial-gradient(ellipse at 50% -15%, #28291e 0, #161713 42%, #10110f 78%); }
 button, input { font: inherit; }
 .awan-app { width: min(100% - 40px, 760px); margin: 0 auto; padding: 30px 0 72px; }
-.awan-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:44px; }
+.awan-header { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:28px; }
 .brand-lockup { display:flex; gap:12px; align-items:center; }
 .brand-mark { display:grid; place-items:center; width:42px; height:42px; border-radius:13px; color:#14150f; background:#d5f36a; font:700 23px 'Space Grotesk',sans-serif; transform:rotate(-4deg); }
 .awan-header h1 { margin:0; font:700 22px 'Space Grotesk',sans-serif; letter-spacing:-.8px; }
 .brand-period { color:#d5f36a; }
 .awan-endpoint { margin:1px 0 0; color:#85867d; font-size:12px; }
-.demo-mode-banner { margin:-30px 0 24px; padding:10px 12px; border:1px solid #d5f36a66; border-radius:8px; color:#d5f36a; font-size:12px; letter-spacing:.04em; }
-.config-warning { margin:0 0 12px; padding:8px 12px; border:1px solid #d5f36a66; border-radius:8px; color:#d5f36a; font-size:12px; }
+.demo-mode-banner { margin:0 0 12px; padding:10px 12px; border:1px solid #d5f36a66; border-radius:8px; color:#d5f36a; font-size:12px; letter-spacing:.04em; }
+.config-warning { margin:0 0 12px; padding:8px 12px; border:1px solid #d5f36a66; border-radius:8px; color:#d5f36a; font-size:12px; line-height:1.45; }
 .awan-header .wallet-adapter-button { height:40px; padding:0 15px; border:1px solid #3a3c32; border-radius:10px; background:#20211b; color:#ecece6; font:600 13px 'DM Sans',sans-serif; transition:.18s ease; }
 .awan-header .wallet-adapter-button:hover { background:#2a2c22; }
-.awan-wallet-line { display:flex; align-items:center; gap:8px; margin:-25px 0 30px; color:#a7a89e; font-size:12px; }
-.awan-wallet-line code { max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:5px 8px; border:1px solid #303129; border-radius:6px; background:#191a16; color:#c5c6b9; font:11px 'DM Mono',monospace; }
+.awan-wallet-line { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; margin:0 0 28px; color:#a7a89e; font-size:12px; }
+.awan-wallet-line code { display:block; max-width:min(100%,420px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:5px 8px; border:1px solid #303129; border-radius:6px; background:#191a16; color:#c5c6b9; font:11px 'DM Mono',monospace; }
 .connection-dot { width:7px; height:7px; border-radius:50%; background:#a8d64f; box-shadow:0 0 10px #a8d64f70; }
 .intro { margin:0 0 30px; }
 .eyebrow,.step-label { color:#a8c65c; font:500 10px 'DM Mono',monospace; letter-spacing:1.15px; }
@@ -155,3 +155,4 @@ button, input { font: inherit; }
 @media(max-width:520px) { .market-grid { grid-template-columns:1fr 1fr; } }
 @media(max-width:700px) { .nft-hero, .listing-layout { grid-template-columns:1fr; } }
 @media(max-width:520px) { .awan-app { width:min(100% - 28px,720px); padding-top:18px; } .awan-header { margin-bottom:35px; } .awan-header .wallet-adapter-button { padding:0 10px; font-size:12px; } .awan-card { padding:17px; } .intro h2 { letter-spacing:-1.8px; } .awan-pda-input { flex-basis:100%; } .load-card .awan-row .awan-button { width:100%; } .input-suffix { flex:1; } .bidder-panel { padding:12px; } .turn-tag { font-size:7px; } .role-switch { flex-direction:column; } .listing-row { grid-template-columns:1fr; } }
+@media(max-width:420px) { .awan-app { width:calc(100% - 24px); padding-top:14px; } .awan-header { align-items:flex-start; gap:8px; margin-bottom:22px; } .brand-lockup { min-width:0; gap:8px; } .brand-mark { width:36px; height:36px; flex:none; } .awan-endpoint { max-width:145px; font-size:10px; } .awan-header .wallet-adapter-button { max-width:132px; padding:0 8px; font-size:11px; white-space:nowrap; } .awan-wallet-line { margin-bottom:22px; } .awan-wallet-line code { max-width:calc(100vw - 48px); } }
