@@ -1,6 +1,18 @@
 # Awan
 
-Awan is a two-bidder NFT auction marketplace on Solana. A seller lists an immutable classic SPL one-of-one NFT into program-controlled escrow, two distinct bidders lock the maximum SOL amount, and they take turns raising their bids. When the auction ends, anyone can submit settlement: the winner receives the NFT and unused deposit, the seller receives the winning bid, and the losing bidder receives their deposit back. A deterministic, optional agent can recommend a raise or concede within user-set limits; wallet signatures remain in control.
+Awan is a two-bidder NFT auction on Solana: a seller escrows a supported one-of-one NFT, two buyers lock the listed maximum deposit, and they take turns raising the bid. The contract awards the NFT to the winner, pays the seller the winning bid, and returns unused or losing deposits. Ask first can recommend a bounded raise or concede; the bidder reviews the action and signs it with their wallet.
+
+**Release status:** The source implements the flows below, but the current program build has not been compared with the Devnet deployment. Present the user-signed auction flow on a tested Localnet or as a clearly labeled replay until Devnet equivalence is verified.
+
+| Capability | Status | What is available now |
+| --- | --- | --- |
+| Two-bidder auction and NFT escrow | Implemented | Classic SPL one-of-one NFTs, positive reserve, fixed turns, and on-chain settlement. |
+| Ask first raise approval | Implemented | The deterministic policy proposes an amount; the user approves once and Phantom signs the transaction. |
+| Concede | Implemented | The bidder whose turn it is can concede; settlement transfers the NFT and pays/refunds escrow atomically. |
+| Keeper settlement | Implemented | Finds expired rooms and can finalize or cancel them; it simulates first and requires explicit `--send`. |
+| Mandate signing and verification | Implemented | The owner signs scoped limits and the MCP registry verifies them off-chain. It has no transaction executor. |
+| Autopilot execution | Roadmap | **Mandate and verification now, execution next.** Autopilot currently recommends actions only. |
+| Devnet equivalence and mainnet | Pending / roadmap | Verify the deployed bytes and complete security, authorization, and deployment reviews before release. |
 
 ## Architecture
 
@@ -63,7 +75,17 @@ npm --prefix app ci
 npm run build
 ```
 
-`npm run build` targets sBPF v0 for the Devnet-compatible artifact. Before any program deployment, inspect the target and ELF Flags with `npm run deploy:devnet`. That command is inspection-only unless `--send` is supplied; `npm run deploy:devnet -- --send` submits a Devnet deployment and must only be run when you intend to write on-chain.
+The build architecture is explicit because local validators and Devnet may require different sBPF versions:
+
+```sh
+npm run build:local   # anchor build --arch v3; requires ELF Flags 0x3
+npm run build:devnet  # anchor build --arch v0; requires ELF Flags 0x0
+npm run build         # build:devnet plus the frontend production build
+```
+
+Each program build prints `target/deploy/awan.so` and its ELF Flags, then fails if the flags do not match the selected target. `npm run test:local` first runs `build:local`, independently checks for Flags `0x3`, and tells Anchor to skip rebuilding so it tests that checked artifact.
+
+The deployment command is `npm run deploy:devnet -- --yes`. It refuses artifacts without Flags `0x0`, prints the program ID, current upgrade authority, and last-deployed slot, saves a Devnet program dump under `target/deploy/`, and only then deploys. Do not run it unless you intend to send a Devnet deployment transaction.
 
 For the frontend, use Devnet by default or set `VITE_SOLANA_RPC_ENDPOINT` before starting Vite:
 
@@ -76,7 +98,7 @@ The UI shows a Demo Mode banner on the configured Devnet or Localnet endpoint. T
 
 ### Local tests
 
-`npm run verify` builds the Anchor program and app, runs Rust/TypeScript static checks, all unit suites, then the Localnet integration suite. Start `solana-test-validator` in a separate terminal and create the ignored disposable wallet `.keys/test-wallet.json` first. The test script explicitly selects Localnet and refuses to run if its validator is unavailable; it never uses the `Anchor.toml` Devnet default.
+`npm run verify` builds the Devnet-format Anchor program and app, runs Rust/TypeScript static checks and all unit suites, then the Localnet integration suite. Start `solana-test-validator` in a separate terminal and create the ignored disposable wallet `.keys/test-wallet.json` first. The test script rebuilds the Localnet-format artifact, requires Flags `0x3`, and refuses to run if its validator is unavailable; it never uses the `Anchor.toml` Devnet default.
 
 ```sh
 mkdir -p .keys

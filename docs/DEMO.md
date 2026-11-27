@@ -2,6 +2,24 @@
 
 The supplied build brief available in this repository context ends at Appendix A; it did not include Appendix B. This presenter script adapts the existing `DEMO_DAY.md` run of show and the current MVP behavior. Keep every screen and spoken claim consistent with the deployment actually being demonstrated.
 
+## Two-minute live script
+
+Use a pre-tested Localnet session until the current Devnet deployment is verified. Prepare one active room for the Ask-first raise and concede, plus one already-expired room for the keeper. If using a recording, keep a persistent **REPLAY** label on screen.
+
+| Time | Presenter action and words |
+| --- | --- |
+| 0:00–0:12 | “Awan is a two-person NFT auction on Solana. The seller escrows one supported NFT, two bidders compete, and settlement pays the seller and transfers the NFT to the winner.” |
+| 0:12–0:27 | Show the active room: NFT, reserve, maximum, bidders, current bid, and turn. “Each bidder locks the full maximum-price deposit. The program holds the NFT in escrow.” State the cluster shown on screen. |
+| 0:27–0:47 | Show Ask first proposing a bounded raise. Approve the exact amount, review the Phantom transaction prompt, and sign. Show the transaction result and refreshed bid. “The agent proposed; I approved; my wallet signed.” |
+| 0:47–1:00 | Connect or use the prepared opponent wallet to raise. Show the turn changing. Explain that the agent acts only when its wallet has the turn. |
+| 1:00–1:18 | Show the policy recommend concede after the rival's bid exceeds the agent's cap. Approve concede in Ask first and sign in Phantom. |
+| 1:18–1:32 | Show the closed room and verify the winner token account, seller payment, and returned deposits. “Concede ends the duel and settles escrow atomically.” |
+| 1:32–1:47 | On the separate expired room, show the keeper simulation, then its explicitly requested settlement on the same labeled Localnet. Show the resulting signature and closed room. |
+| 1:47–1:56 | Sign a scoped mandate with Phantom and show the MCP registry verifying its wallet signature, room, cluster, and limits. “This is off-chain verification; the MCP server does not execute bids.” |
+| 1:56–2:00 | “Autopilot execution is not live: mandate and verification now, execution next.” |
+
+Do not call the Localnet flow Devnet. Do not show Autopilot submitting a transaction. If the prepared rooms, wallet prompt, or settlement cannot be demonstrated, switch to the clearly labeled replay and describe it as recorded.
+
 ## Before presenting
 
 - Confirm which cluster the app and wallet show. The current program upgrade has not been verified as deployed to Devnet, so use Localnet or a clearly labeled recording until that check is complete.
