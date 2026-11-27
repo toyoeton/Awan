@@ -38,6 +38,7 @@
 - **What happens / who is affected:** The room PDA is derived from mint and seller, so re-listing the same NFT reuses the address. A mandate signs that address but no room creation/end-time identity. An unexpired old mandate therefore authorizes the new room. The Ask-first request also stores only the room address; `approveRaise` consumes the saved amount and builds a transaction against the current room at that PDA without checking the room instance. A user may approve an old room's still-visible card after relisting and submit that amount into the new auction if the program's turn/bid checks allow it.
 - **Proof / repro:** Sign and register a mandate (or create an Ask-first pending approval), close the room, re-list the same mint from the same seller before expiry, then authorize/propose or approve while the new room is at the same PDA. The mandate message/context and UI approval checks compare the reused PDA, not a creation timestamp. The MCP runtime currently has no transaction executor, so mandate use there cannot send a bid in this build; the browser Ask-first path does submit with the connected wallet after approval.
 - **Smallest fix:** Bind mandates and approvals to a room instance value such as `created_at` (and verify it against the freshly read room immediately before building/signing); reject stale requests. Add re-list/replay tests.
+- **Status:** Fixed outside `programs/`: mandates now sign and verify `roomCreatedAt`, and Ask-first raises/concedes re-check the live room timestamp. The second-resolution timestamp and restartable in-memory nonce registry remain limitations.
 
 ### H-05 — Devnet deployment and current source equivalence are unverified
 
@@ -61,9 +62,11 @@
 ## Items requiring disclosure or follow-up
 
 - The demo NFTs minted by `mint:nft` are classic SPL one-of-one tokens with zero decimals and revoked mint authority; the program also requires no freeze authority. They have no Metaplex metadata. The minimum auction duration is 60 seconds, so a 2-minute demo is allowed.
+- `demo:seed` checks both local recorded mints and the derived room address before creating a listing. `demo:reset` now refreshes active room addresses after a send and prunes closed rooms from local state; the pruning helper has a passing unit test. The actual Localnet transactions were not run here.
 - Settlement sends the NFT directly to the winning bidder's wallet. There is no agent-wallet-to-owner forwarding flow. External agent signing is disabled in the browser; Autopilot is recommendation-only. Mandate signing/verification is off-chain and in-memory. The keeper is separate and can send only finalize/cancel-expired when explicitly invoked with `--send`.
 - `.gitignore` ignores `.keys/`, `test-ledger/`, `target/`, and now `.env*`. Local ignored key material exists in `.keys/`, `test-ledger/`, and `target/deploy/`; none was opened or printed. No tracked secret paths were found in git history. The generated app bundle still needs a credential scan before recording/sharing.
 - Existing commit history contains auction/program work before the recent agent and concede work. The hackathon name and official eligibility rules were not supplied, so eligibility of pre-existing protocol work cannot be confirmed. Disclose the earlier protocol and identify the agent layer/concede work as the hackathon additions; check the organizer's rules before submission.
+- `docs/DEMO.md` lists five likely live-demo failures and fallbacks. Recorded screens must carry a persistent `REPLAY` label and must not be described as live transactions.
 
 ## Recommended order before recording
 

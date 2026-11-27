@@ -43,6 +43,18 @@ Show the final room state and transaction signature. Verify the NFT token accoun
 
 Use a recording or Localnet demonstration and identify it clearly. Do not switch to a different cluster without telling the audience, and do not present a historical deployment signature as proof that the current source is deployed. The existing demo notes include a historical Devnet deployment reference, but it does not establish that later program changes are live.
 
+Keep a persistent **REPLAY** label on every recorded screen or clip. Narrate it as a recording and do not present recorded wallet prompts, signatures, or balances as live events.
+
+## Likely demo failures and fallbacks
+
+| Failure | Fallback |
+| --- | --- |
+| Devnet RPC is unreachable or rate-limited | Switch to a pre-tested Localnet session and say it is Localnet, or use a clip with a persistent **REPLAY** label. |
+| Phantom is disconnected or rejects a signature | Reconnect and retry once; if it still fails, use the labeled replay and explain that no transaction was submitted. |
+| Current program build is missing or differs from the deployed program | Stop the live flow. Use Localnet with the verified v0 build or a labeled replay; do not claim the Devnet deployment is current. |
+| NFT has the wrong mint rules or is not in the seller wallet | Use the preflight-checked demo mint and seller wallet. If that is unavailable, show the prepared room in a labeled replay. |
+| A bidder lacks the max-price deposit, or the turn/timer has moved on | Use pre-funded bidder wallets and a fresh prepared room. If the room is no longer eligible, stop and use a labeled replay rather than improvising a transaction. |
+
 ## Demo commands
 
 Demo commands default to simulation. Use `--send` only after checking the printed cluster, wallet, room, and transaction details and confirming that the currently deployed program is the intended build. This project’s current release preparation has not authorized Devnet sends.
