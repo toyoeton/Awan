@@ -5,6 +5,7 @@ export type MandateV1 = {
   cluster: "devnet" | "localnet";
   program: string;
   duel: string;
+  roomCreatedAt: string;
   owner: string;
   agent: string;
   maxBidLamports: string;
@@ -35,6 +36,9 @@ export function createMandateMessage(mandate: MandateV1): string {
   const maxPerRaise = amount(mandate.maxPerRaiseLamports, "Max per raise");
   if (maxPerRaise > maxBid) throw new Error("Max per raise cannot exceed the maximum total bid.");
   if (mandate.cluster !== "devnet" && mandate.cluster !== "localnet") throw new Error("Cluster must be devnet or localnet.");
+  if (!/^(0|[1-9][0-9]*)$/.test(mandate.roomCreatedAt) || BigInt(mandate.roomCreatedAt) > 9_223_372_036_854_775_807n) {
+    throw new Error("Room creation time must be a nonnegative i64 timestamp string.");
+  }
   const expiryMs = Date.parse(mandate.expiresAt);
   if (!Number.isFinite(expiryMs) || new Date(expiryMs).toISOString() !== mandate.expiresAt) throw new Error("Expiry must be a canonical ISO timestamp.");
   if (!/^[A-Za-z0-9_-]{16,128}$/.test(mandate.nonce)) throw new Error("Nonce must be 16 to 128 URL-safe characters.");
@@ -44,6 +48,7 @@ export function createMandateMessage(mandate: MandateV1): string {
     `Cluster: ${mandate.cluster}`,
     `Program: ${key(mandate.program, "Program")}`,
     `Duel: ${key(mandate.duel, "Duel")}`,
+    `Room created at: ${mandate.roomCreatedAt}`,
     `Owner: ${key(mandate.owner, "Owner")}`,
     `Agent: ${key(mandate.agent, "Agent")}`,
     `Max bid: ${sol(maxBid)} SOL (${maxBid} lamports)`,

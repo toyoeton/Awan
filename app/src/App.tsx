@@ -142,7 +142,7 @@ const App: FC = () => {
   const [raiseError, setRaiseError] = useState<string | null>(null);
   const [askFirstQueue] = useState(() => new AskFirstQueue());
   const [pendingRaiseApproval, setPendingRaiseApproval] = useState<AskFirstRequest | null>(null);
-  const [pendingConcedeApproval, setPendingConcedeApproval] = useState<{ id: string; key: string; duel: string; turn: string; expiresAt: number } | null>(null);
+  const [pendingConcedeApproval, setPendingConcedeApproval] = useState<{ id: string; key: string; duel: string; roomCreatedAt: string; turn: string; expiresAt: number } | null>(null);
   const [agentExpanded, setAgentExpanded] = useState(false);
   const [agentMode, setAgentMode] = useState<AgentMode>("off");
   const [agentPreset, setAgentPreset] = useState<AgentPreset>("balanced");
@@ -498,6 +498,7 @@ const App: FC = () => {
         owner: publicKey.toBase58(),
         agent: publicKey.toBase58(),
         duel: getDuelPda().toBase58(),
+        roomCreatedAt: duel.createdAt.toString(),
         amountLamports: BigInt(newBidLamports.toString()),
         currentBidLamports: BigInt(leading.toString()),
         maxBidLamports: BigInt(duel.maxPrice.toString()),
@@ -515,8 +516,17 @@ const App: FC = () => {
   async function approveRaise() {
     setRaiseError(null);
     const request = pendingRaiseApproval;
-    if (!request || !program || !publicKey || request.owner !== publicKey.toBase58()) {
+    if (!request || !program || !publicKey || !duel || request.owner !== publicKey.toBase58()) {
       setRaiseError("The pending bid approval no longer matches the connected wallet.");
+      return;
+    }
+    const currentBid = duel.bidA.gte(duel.bidB) ? duel.bidA : duel.bidB;
+    if (request.duel !== getDuelPda().toBase58() || request.roomCreatedAt !== duel.createdAt.toString() ||
+        request.amountLamports <= BigInt(currentBid.toString()) ||
+        request.amountLamports > BigInt(duel.maxPrice.toString()) ||
+        duel.turn.toBase58() !== publicKey.toBase58() || now >= duel.endsAt.toNumber()) {
+      setPendingRaiseApproval(null);
+      setRaiseError("This approval expired or belongs to a different room instance or bid turn.");
       return;
     }
     try {
@@ -587,6 +597,7 @@ const App: FC = () => {
       const mandate: MandateV1 = {
         version: 1, cluster, program: program.programId.toBase58(),
         duel: getDuelPda().toBase58(), owner: publicKey.toBase58(),
+        roomCreatedAt: duel.createdAt.toString(),
         agent: new PublicKey(agentWallet.trim() || publicKey.toBase58()).toBase58(),
         maxBidLamports: maxBidLamports.toString(),
         maxPerRaiseLamports: maxPerRaiseLamports.toString(), expiresAt, nonce,
@@ -674,6 +685,7 @@ const App: FC = () => {
   async function approveConcede() {
     const approval = pendingConcedeApproval;
     if (!approval || !duel || !publicKey || approval.expiresAt <= now || approval.duel !== getDuelPda().toBase58() ||
+        approval.roomCreatedAt !== duel.createdAt.toString() ||
         approval.turn !== publicKey.toBase58() || !isMyTurn || now >= duel.endsAt.toNumber()) {
       setPendingConcedeApproval(null);
       setAgentError("The concede approval expired or no longer matches this turn.");
@@ -782,6 +794,7 @@ const App: FC = () => {
       const perRaiseLamports = BigInt(solToLamports(agentPerBidLimit).toString());
       const approval = askFirstQueue.create({
         owner: publicKey.toBase58(), agent: publicKey.toBase58(), duel: getDuelPda().toBase58(),
+        roomCreatedAt: duel.createdAt.toString(),
         amountLamports: agentDecision.amount, currentBidLamports: BigInt(leading.toString()),
         maxBidLamports, maxPerRaiseLamports: perRaiseLamports,
         reasons: agentDecision.reasons, expiresAt: Math.min(agentExpirySeconds, now + 120),
@@ -797,7 +810,7 @@ const App: FC = () => {
     publicKey?.toBase58(), agentWallet, agentMaxBid, agentPerBidLimit, agentExpirySeconds, now]);
 
   const concedeDecisionKey = agentDecision?.action === "concede" && duel && publicKey
-    ? `${getDuelPda().toBase58()}:concede:${duel.turn.toBase58()}:${duel.bidA.toString()}:${duel.bidB.toString()}` : "";
+    ? `${getDuelPda().toBase58()}:${duel.createdAt.toString()}:concede:${duel.turn.toBase58()}:${duel.bidA.toString()}:${duel.bidB.toString()}` : "";
 
   useEffect(() => {
     if ((agentMode !== "ask-first" && agentMode !== "autopilot") || !concedeDecisionKey || !duel || !publicKey ||
@@ -806,7 +819,7 @@ const App: FC = () => {
     const bytes = new Uint8Array(16);
     globalThis.crypto.getRandomValues(bytes);
     const id = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-    setPendingConcedeApproval({ id, key: concedeDecisionKey, duel: getDuelPda().toBase58(),
+    setPendingConcedeApproval({ id, key: concedeDecisionKey, duel: getDuelPda().toBase58(), roomCreatedAt: duel.createdAt.toString(),
       turn: publicKey.toBase58(), expiresAt: Math.min(agentExpirySeconds, now + 120) });
     setAgentExpanded(true);
   }, [agentMode, concedeDecisionKey, duel?.turn?.toBase58(), duel?.bidA?.toString(), duel?.bidB?.toString(),

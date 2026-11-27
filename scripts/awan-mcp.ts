@@ -19,6 +19,7 @@ const context = {
       cluster,
       program: client.programId.toBase58(),
       duel: room.address,
+      roomCreatedAt: room.createdAt.toString(),
     });
   },
   revokeMandate: async (id: string, signatureBase64: string) => mandates.revoke(id, signatureBase64),

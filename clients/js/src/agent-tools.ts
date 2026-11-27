@@ -79,11 +79,11 @@ export async function callAwanTool(context: AwanToolContext, name: string, rawAr
       if (!context.authorizeMandate) throw new AwanSdkError("MANDATE_REQUIRED", "No signature-verifying mandate registry is configured.");
       const room = await context.client.getDuel(duelAddress);
       const mandate = await context.authorizeMandate(mandateId, { cluster: context.cluster,
-        program: context.client.programId.toBase58(), duel: room.address, agent });
+        program: context.client.programId.toBase58(), duel: room.address, roomCreatedAt: room.createdAt.toString(), agent });
       if (!mandate) throw new AwanSdkError("MANDATE_INVALID", "Mandate is missing or failed signature and scope verification.");
       const verifiedProposal = proposeBid(room, mandate, increment);
       if (verifiedProposal.amount !== undefined) await context.authorizeMandate(mandateId, { cluster: context.cluster,
-        program: context.client.programId.toBase58(), duel: room.address, agent,
+        program: context.client.programId.toBase58(), duel: room.address, roomCreatedAt: room.createdAt.toString(), agent,
         amountLamports: verifiedProposal.amount, currentBidLamports: room.currentBid });
       return { ok: true, data: { ...verifiedProposal, amount: verifiedProposal.amount?.toString() ?? null, mandateId } };
     }
@@ -100,7 +100,7 @@ export async function callAwanTool(context: AwanToolContext, name: string, rawAr
       if (mandateId) {
         if (!context.authorizeMandate) throw new AwanSdkError("MANDATE_REQUIRED", "No signature-verifying mandate registry is configured.");
         const mandate = await context.authorizeMandate(mandateId, { cluster: context.cluster,
-          program: context.client.programId.toBase58(), duel: room.address, agent: bidder,
+          program: context.client.programId.toBase58(), duel: room.address, roomCreatedAt: room.createdAt.toString(), agent: bidder,
           amountLamports: amount, currentBidLamports: room.currentBid });
         if (!mandate) throw new AwanSdkError("MANDATE_INVALID", "Mandate is missing or failed signature, scope, expiry, or cap verification.");
         maxBid = mandate.maxBid; perRaiseLimit = mandate.perRaiseLimit;

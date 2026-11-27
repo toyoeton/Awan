@@ -484,7 +484,8 @@ describe("awan", () => {
     assert.equal(raiseDecision.amount, 3_500_000_000n);
 
     const approvals = new AskFirstQueue();
-    const approval = approvals.create({ owner: agent, agent, duel: room.address, amountLamports: raiseDecision.amount!,
+    const approval = approvals.create({ owner: agent, agent, duel: room.address, roomCreatedAt: room.createdAt.toString(),
+      amountLamports: raiseDecision.amount!,
       currentBidLamports: room.currentBid, maxBidLamports: maxBid, maxPerRaiseLamports: perRaiseLimit,
       reasons: raiseDecision.reasons, expiresAt: nowSeconds + 60 }, nowSeconds);
     approvals.resolve(approval.id, agent, "approve", nowSeconds);

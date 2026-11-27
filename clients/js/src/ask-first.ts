@@ -10,6 +10,7 @@ export type AskFirstRequest = {
   owner: string;
   agent: string;
   duel: string;
+  roomCreatedAt: string;
   amountLamports: bigint;
   currentBidLamports: bigint;
   maxBidLamports: bigint;

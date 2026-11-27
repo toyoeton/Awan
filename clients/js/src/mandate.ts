@@ -9,6 +9,7 @@ export type MandateContext = {
   cluster: "devnet" | "localnet";
   program: string;
   duel: string;
+  roomCreatedAt: string;
   agent: string;
   nowSeconds?: number;
   amountLamports?: bigint;
@@ -27,7 +28,7 @@ export type VerifiedMandate = AgentMandate & {
 
 export type MandateErrorCode = "INVALID_MANDATE" | "INVALID_SIGNATURE" | "MANDATE_EXPIRED" |
   "OVER_CAP" | "PER_RAISE_LIMIT" | "WRONG_DUEL" | "WRONG_CLUSTER" | "WRONG_PROGRAM" |
-  "WRONG_AGENT" | "REPLAYED_NONCE" | "REVOKED" | "MANDATE_NOT_FOUND" | "WRONG_OWNER" | "INVALID_BID";
+  "WRONG_AGENT" | "WRONG_ROOM_INSTANCE" | "REPLAYED_NONCE" | "REVOKED" | "MANDATE_NOT_FOUND" | "WRONG_OWNER" | "INVALID_BID";
 
 export class MandateError extends Error {
   constructor(readonly code: MandateErrorCode, message: string) { super(message); this.name = "MandateError"; }
@@ -78,13 +79,14 @@ export class MandateRegistry {
   private readonly records = new Map<string, { mandate: MandateV1; signatureBase64: string; revoked: boolean }>();
   private readonly claimedNonces = new Map<string, string>();
 
-  register(mandate: MandateV1, signatureBase64: string, expected: Pick<MandateContext, "cluster" | "program" | "duel">, nowSeconds = Math.floor(Date.now() / 1000)): VerifiedMandate {
+  register(mandate: MandateV1, signatureBase64: string, expected: Pick<MandateContext, "cluster" | "program" | "duel" | "roomCreatedAt">, nowSeconds = Math.floor(Date.now() / 1000)): VerifiedMandate {
     const message = canonicalMessage(mandate);
     const expiresAt = Math.floor(Date.parse(mandate.expiresAt) / 1000);
     if (expiresAt <= nowSeconds) throw new MandateError("MANDATE_EXPIRED", "Mandate has expired.");
     if (mandate.cluster !== expected.cluster) throw new MandateError("WRONG_CLUSTER", "Mandate cluster does not match the server cluster.");
     if (mandate.program !== expected.program) throw new MandateError("WRONG_PROGRAM", "Mandate program does not match the configured Awan program.");
     if (mandate.duel !== expected.duel) throw new MandateError("WRONG_DUEL", "Mandate is bound to a different auction room.");
+    if (mandate.roomCreatedAt !== expected.roomCreatedAt) throw new MandateError("WRONG_ROOM_INSTANCE", "Mandate is bound to a different auction room instance.");
     if (!verifyMandateSignature(mandate, signatureBase64)) throw new MandateError("INVALID_SIGNATURE", "Owner signature does not authenticate this mandate.");
 
     const id = createHash("sha256").update(message, "utf8").digest("hex");
@@ -105,6 +107,7 @@ export class MandateRegistry {
     if (mandate.cluster !== context.cluster) throw new MandateError("WRONG_CLUSTER", "Mandate cluster does not match the requested action.");
     if (mandate.program !== context.program) throw new MandateError("WRONG_PROGRAM", "Mandate program does not match the requested action.");
     if (mandate.duel !== context.duel) throw new MandateError("WRONG_DUEL", "Mandate is bound to a different auction room.");
+    if (mandate.roomCreatedAt !== context.roomCreatedAt) throw new MandateError("WRONG_ROOM_INSTANCE", "Mandate is bound to a different auction room instance.");
     if (mandate.agent !== context.agent) throw new MandateError("WRONG_AGENT", "Mandate is bound to a different agent wallet.");
     const nowSeconds = context.nowSeconds ?? Math.floor(Date.now() / 1000);
     if (Math.floor(Date.parse(mandate.expiresAt) / 1000) <= nowSeconds) throw new MandateError("MANDATE_EXPIRED", "Mandate has expired.");
