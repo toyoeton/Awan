@@ -97,6 +97,7 @@ describe("awan", () => {
     twoBidders = true,
     bidderBOpeningBid = new BN(3 * LAMPORTS_PER_SOL),
     minimumPrice = minPrice,
+    durationSeconds = 60,
   ): Promise<AuctionFixture> => {
     const fixture = {
       seller: Keypair.generate(),
@@ -124,7 +125,7 @@ describe("awan", () => {
     fixture.vaultNft = getAssociatedTokenAddressSync(fixture.mint, fixture.vault, true);
     await getOrCreateAssociatedTokenAccount(provider.connection, wallet.payer, fixture.mint, fixture.bidderA.publicKey);
     await getOrCreateAssociatedTokenAccount(provider.connection, wallet.payer, fixture.mint, fixture.bidderB.publicKey);
-    await program.methods.createDuel(minimumPrice, maxPrice, new BN(60)).accountsPartial({
+    await program.methods.createDuel(minimumPrice, maxPrice, new BN(durationSeconds)).accountsPartial({
       seller: fixture.seller.publicKey,
       nftMint: fixture.mint,
       duel: fixture.duel,
@@ -537,7 +538,8 @@ describe("awan", () => {
   });
 
   it("Localnet full agent duel follows policy, one-use approval, raise, concede, and settlement", async () => {
-    const f = await createAuctionFixture(true, new BN(3 * LAMPORTS_PER_SOL));
+    // Keep the room active while a fresh NFT and all token accounts are prepared.
+    const f = await createAuctionFixture(true, new BN(3 * LAMPORTS_PER_SOL), minPrice, 300);
     const client = new AwanClient(provider.connection);
     const room = await client.getDuel(f.duel.toBase58());
     const agent = f.bidderA.publicKey.toBase58();
@@ -549,7 +551,23 @@ describe("awan", () => {
     const strategy: PolicyStrategy = { maxBid, valuation: 5_000_000_000n,
       minIncrement: 500_000_000n, aggression: 0, patience: 0, walkAway: 0.8 };
     const raiseDecision = decide({ room, cluster: "localnet", nowSeconds, secondsOnTurn: 0 }, mandate, strategy);
-    assert.equal(raiseDecision.action, "raise");
+    console.log("Agent duel policy input", JSON.stringify({
+      roomStatus: room.status,
+      turnMatchesAgent: room.turn === agent,
+      currentBid: room.currentBid.toString(),
+      minimumBid: room.minPrice.toString(),
+      maximumBid: room.maxPrice.toString(),
+      timeRemaining: room.endsAt === null ? null : (room.endsAt - BigInt(nowSeconds)).toString(),
+      clusterMatches: mandate.cluster === "localnet",
+      roomMatches: mandate.duel === room.address,
+      mandateValid: !mandate.revoked && mandate.expiresAt > nowSeconds,
+      perRaiseLimit: mandate.perRaiseLimit.toString(),
+      patience: strategy.patience,
+      action: raiseDecision.action,
+      amount: raiseDecision.amount?.toString() ?? null,
+      reasons: raiseDecision.reasons,
+    }));
+    assert.equal(raiseDecision.action, "raise", `policy action was ${raiseDecision.action}: ${raiseDecision.reasons.join("; ")}`);
     assert.equal(raiseDecision.amount, 3_500_000_000n);
 
     const approvals = new AskFirstQueue();
@@ -558,10 +576,16 @@ describe("awan", () => {
       currentBidLamports: room.currentBid, maxBidLamports: maxBid, maxPerRaiseLamports: perRaiseLimit,
       reasons: raiseDecision.reasons, expiresAt: nowSeconds + 60 }, nowSeconds);
     approvals.resolve(approval.id, agent, "approve", nowSeconds);
-    approvals.consume(approval.id, agent, nowSeconds);
+    const consumedApproval = approvals.consume(approval.id, agent, nowSeconds);
+    assert.equal(consumedApproval.amountLamports, raiseDecision.amount, "the approved amount is the exact policy amount");
+    assert.equal(consumedApproval.roomCreatedAt, room.createdAt.toString(), "approval is bound to this room instance");
+    assert.throws(() => approvals.consume(approval.id, agent, nowSeconds), /approved and unused/,
+      "the one-use approval cannot be replayed");
     const raiseTransaction = transactionForDecision(client, room, mandate, raiseDecision);
     assert.isNotNull(raiseTransaction);
     await confirm(await client.execute(raiseTransaction!, f.bidderA));
+    const afterApprovedRaise = await client.getDuel(f.duel.toBase58());
+    assert.equal(afterApprovedRaise.bidA, raiseDecision.amount, "the approved raise landed on the room");
 
     await confirm(await client.raise({ bidder: f.bidderB.publicKey.toBase58(), duel: f.duel.toBase58(),
       newBid: 4_100_000_000n }, f.bidderB));

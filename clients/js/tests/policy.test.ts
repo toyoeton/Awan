@@ -69,6 +69,22 @@ function propertyChecks() {
 }
 
 function namedCases() {
+  const localAgentRoom: DuelView = { ...roomBase, minPrice: 2_000_000_000n, maxPrice: 10_000_000_000n,
+    bidA: 2_000_000_000n, bidB: 3_000_000_000n, currentBid: 3_000_000_000n,
+    nextBidMinimum: 3_000_000_001n, turn: agent, status: "bidding", rawStatus: "open" };
+  const localMandate: AgentMandate = { ...baseMandate, cluster: "localnet", maxBid: 4_500_000_000n,
+    perRaiseLimit: 600_000_000n, expiresAt: 1_000_300 };
+  const localStrategy: PolicyStrategy = { maxBid: 4_500_000_000n, valuation: 5_000_000_000n,
+    minIncrement: 500_000_000n, aggression: 0, patience: 0, walkAway: 0.8 };
+  const localRaise = decide(state(localAgentRoom, { cluster: "localnet", nowSeconds: 1_000_000,
+    secondsOnTurn: 0 }), localMandate, localStrategy);
+  console.log("Localnet agent-duel policy diagnostic:", JSON.stringify({
+    action: localRaise.action, amountLamports: localRaise.amount?.toString() ?? null,
+    reasons: localRaise.reasons,
+  }));
+  assert.equal(localRaise.action, "raise", localRaise.reasons.join("; "));
+  assert.equal(localRaise.amount, 3_500_000_000n);
+
   const walkAwayState = state({ ...roomBase, currentBid: 81n, bidA: 81n, bidB: 80n });
   const walkAway = decide(walkAwayState, { ...baseMandate, maxBid: 9_000n },
     { ...baseStrategy, maxBid: 9_000n, valuation: 100n, walkAway: 0.8 });
