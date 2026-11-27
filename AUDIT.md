@@ -13,14 +13,14 @@
 - **Fix:** `create_duel` now requires `min_price > 0` and `min_price <= max_price` with specific errors; shared settlement also rejects any winning bid below the stored reserve. The regression suite now checks zero and inverted ranges, immediate concede, and no-raise finalize. Localnet execution remains required.
 - **Status:** Fixed in this branch. `MinBidMustBePositive`, `MinBidAboveMax`, and a shared `WinningBidBelowMin` guard are generated into the IDL/client. Build and unit checks pass; integration cases still need a compatible Localnet run.
 
-### H-02 — The normal build command targets sBPF v3, not the Devnet-compatible v0 artifact
+### H-02 — Build architecture must match the target cluster
 
 - **Severity:** High
-- **Location:** `package.json:10`; Anchor CLI default reported by `anchor build --help`
-- **What happens / who is affected:** `npm run build` invokes bare `anchor build`. Installed Anchor 1.2.0 defaults to `--arch v3`; the earlier deployment attempt in this project already failed because the Devnet loader did not enable the executable's required sBPF version. A successful default build therefore does not prove the artifact is deployable to the target cluster.
-- **Proof:** The earlier `anchor build --help` reported default architecture `v3`; the earlier `backup-awan-devnet.so` had ELF Flags `0x3`. The current `npm run build` explicitly uses `--arch v0`, and the latest local artifact reports Flags `0x0`. The old `awan-devnet-v0.so` predates the min-bid change and must not be used as evidence for the current artifact.
-- **Smallest fix:** Make the named Devnet build use `anchor build --arch v0`; have any deployment command print and reject nonzero ELF Flags before it can deploy.
-- **Status:** Fixed outside `programs/`: `npm run build` now uses `--arch v0`; `npm run deploy:devnet` prints Flags and checks v0 before any explicit `--send`. The deploy command was not run with `--send`.
+- **Location:** `package.json`; `scripts/check-elf-flags.sh`; `scripts/test-local.sh`; `scripts/deploy-devnet.sh`
+- **What happens / who is affected:** A local validator may require sBPF v3 while Devnet requires v0. Testing or deploying an artifact built for the other target can fail at load time. The earlier Devnet deployment attempt reported an unsupported required sBPF version.
+- **Proof:** `npm run build:local` now runs `anchor build --arch v3` and verifies Flags `0x3`; `npm run build:devnet` runs `anchor build --arch v0` and verifies Flags `0x0`. Both commands were run successfully in this checkout. `test-local.sh` rebuilds local format, checks `0x3`, then skips Anchor's implicit rebuild. The deploy script checks `0x0`, prints the Devnet program ID, upgrade authority, and last-deployed slot, dumps the current program before deployment, and requires `--yes`.
+- **Smallest fix:** Make each build and write path select and verify the target architecture explicitly.
+- **Status:** Implemented outside `programs/`. The deployment script was not run; no Devnet transaction was sent.
 
 ### H-03 — Custom RPC cluster checks trust hostname text
 
@@ -51,11 +51,13 @@
 ## Checks and evidence
 
 - Program ID agrees in `declare_id!`, `Anchor.toml`, `target/idl/awan.json`, and the generated JS program/PDA sources: `8vZNXTex9JmPAADsTXVwwfTfVXUjbLBaTtassLD8dqvN`.
-- `NO_DNA=1 anchor build --arch v0`: **PASS**, Flags `0x0`; toolchain emitted non-fatal LTO/syscall warnings.
-- `npm run build`: **PASS** for Anchor/SBF v0 and frontend. Non-fatal LTO/syscall warnings remain; Vite reports the existing ~1.03 MB minified chunk warning.
+- `npm run build:local`: **PASS**, Anchor `--arch v3`, Flags `0x3`.
+- `npm run build:devnet`: **PASS**, Anchor `--arch v0`, Flags `0x0`; toolchain emitted non-fatal LTO/syscall warnings.
+- `npm run build`: **PASS** for the Devnet-format Anchor artifact and frontend. Vite reports the existing ~1.03 MB minified chunk warning.
 - `npm run lint`: **PASS**; the new integration test source is type-checked, not executed.
 - `npm run test:unit`: **PASS** (SDK, policy, mandates/approvals, keeper, demo operations, metadata/RPC security).
 - `npm run test:local`: **NOT RUN**; the guard refused because `127.0.0.1:8899` was unavailable. Installed validator is Agave 3.1.10; Agave 4.1.2 is not installed. No Anchor integration tests passed in this run.
+- `scripts/deploy-devnet.sh`: **NOT RUN** as required. It now requires `--yes`; no Devnet transaction was sent.
 - Devnet program lookup: **UNAVAILABLE** due DNS failure. No Devnet transaction was sent.
 - On-chain checks reviewed statically: `create_duel` now enforces `0 < min_price <= max_price`; `join_duel` requires each opening bid to meet the minimum; `raise` must beat the other standing bid and cannot exceed max; shared payout checks the winning bid is at least min. `finalize` and `concede` use that same helper. Existing and new payout/conservation integration tests were not run on-chain here.
 
