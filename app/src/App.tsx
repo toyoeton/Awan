@@ -5,7 +5,7 @@ import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { useAwanProgram } from "./Useawanprogram";
 import { NETWORK_LABEL } from "./SolanaProvider";
-import { CONFIG_WARNING, IS_DEMO_MODE } from "./config";
+import { CONFIG_WARNING, CONFIG_WARNING_DETAILS, IS_DEMO_MODE } from "./config";
 import { AskFirstQueue, AskFirstRequest } from "../../clients/js/src/ask-first";
 import { createMandateMessage, createMandateRevocationMessage, MandateV1 } from "../../clients/js/src/mandate-format";
 import { PolicyDecision, PolicyStrategy, decide } from "../../clients/js/src/policy";
@@ -893,12 +893,14 @@ const App: FC = () => {
         <WalletMultiButton />
       </div>
       {IS_DEMO_MODE && <p className="demo-mode-banner" role="status">DEMO MODE · {NETWORK_LABEL}</p>}
-      {CONFIG_WARNING && <p className="config-warning" role="status">Configuration warning: {CONFIG_WARNING}</p>}
-      {rpcState === "offline" && <p className="config-warning rpc-warning" role="status">
-        {NETWORK_LABEL} RPC is unreachable. Check your internet connection or RPC endpoint.
-        <button type="button" onClick={() => setRpcRetry((attempt) => attempt + 1)}>Retry</button>
-      </p>}
-      {rpcState === "checking" && <p className="rpc-status" role="status">Checking {NETWORK_LABEL} RPC…</p>}
+      {import.meta.env.DEV && CONFIG_WARNING && <p className="config-warning" title={CONFIG_WARNING_DETAILS} role="status">{CONFIG_WARNING}</p>}
+      {rpcState === "offline" && (import.meta.env.DEV
+        ? <p className="config-warning rpc-warning" role="status">
+          {NETWORK_LABEL} RPC is unreachable. Check your internet connection or RPC endpoint.
+          <button type="button" onClick={() => setRpcRetry((attempt) => attempt + 1)}>Retry</button>
+        </p>
+        : <p className="rpc-production-status" role="status">{NETWORK_LABEL} is temporarily unreachable.</p>)}
+      {import.meta.env.DEV && rpcState === "checking" && <p className="rpc-status" role="status">Checking {NETWORK_LABEL} RPC…</p>}
 
       {connected && publicKey && (
         <p className="awan-wallet-line">

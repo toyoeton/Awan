@@ -12,16 +12,17 @@ button, input { font: inherit; }
 .brand-period { color:#d5f36a; }
 .awan-endpoint { margin:1px 0 0; color:#85867d; font-size:12px; }
 .demo-mode-banner { margin:0 0 12px; padding:10px 12px; border:1px solid #d5f36a66; border-radius:8px; color:#d5f36a; font-size:12px; letter-spacing:.04em; }
-.config-warning { margin:0 0 12px; padding:8px 12px; border:1px solid #d5f36a66; border-radius:8px; color:#d5f36a; font-size:12px; line-height:1.45; }
+.config-warning { max-width:100%; margin:0 0 12px; padding:8px 12px; overflow:hidden; border:1px solid #d5f36a66; border-radius:8px; color:#d5f36a; font-size:12px; line-height:1.45; text-overflow:ellipsis; white-space:nowrap; }
 .rpc-warning { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .rpc-warning button { flex:none; border:0; background:transparent; color:#d5f36a; font:inherit; text-decoration:underline; cursor:pointer; }
 .rpc-status { margin:0 0 12px; color:#85867d; font-size:11px; }
+.rpc-production-status { margin:0 0 12px; color:#85867d; font-size:12px; line-height:1.4; }
 .wallet-error-banner { margin:0 0 12px; padding:9px 12px; border:1px solid #f08d8366; border-radius:8px; color:#f2a49a; font-size:12px; line-height:1.45; }
 .wallet-error-banner button { flex:none; margin-left:8px; border:0; background:transparent; color:#f2a49a; font:inherit; text-decoration:underline; cursor:pointer; }
 .awan-header .wallet-adapter-button { height:40px; padding:0 15px; border:1px solid #3a3c32; border-radius:10px; background:#20211b; color:#ecece6; font:600 13px 'DM Sans',sans-serif; transition:.18s ease; }
 .awan-header .wallet-adapter-button:hover { background:#2a2c22; }
-.awan-wallet-line { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; margin:0 0 28px; color:#a7a89e; font-size:12px; }
-.awan-wallet-line code { display:block; max-width:min(100%,420px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:5px 8px; border:1px solid #303129; border-radius:6px; background:#191a16; color:#c5c6b9; font:11px 'DM Mono',monospace; }
+.awan-wallet-line { display:flex; align-items:center; flex-wrap:wrap; gap:8px; width:100%; min-width:0; margin:0 0 28px; color:#a7a89e; font-size:12px; }
+.awan-wallet-line code { display:block; max-width:min(100%,420px); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:5px 8px; border:1px solid #303129; border-radius:6px; background:#191a16; color:#c5c6b9; font:11px 'DM Mono',monospace; }
 .connection-dot { width:7px; height:7px; border-radius:50%; background:#a8d64f; box-shadow:0 0 10px #a8d64f70; }
 .intro { margin:0 0 30px; }
 .eyebrow,.step-label { color:#a8c65c; font:500 10px 'DM Mono',monospace; letter-spacing:1.15px; }
