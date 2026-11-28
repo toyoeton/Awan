@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { Connection, Keypair, SystemProgram, Transaction } from "@solana/web3.js";
 import {
   assertDevnetGenesis,
   assertProofAccounting,
   createProofPlan,
+  feeForTransaction,
   formatFundingCommands,
   formatPlan,
   validateRpcEndpoint,
@@ -13,6 +15,25 @@ async function testMockedConnectionGuards() {
   await assertDevnetGenesis(devnet);
   const mainnet = { getGenesisHash: async () => "mainnet-genesis-hash" };
   await assert.rejects(() => assertDevnetGenesis(mainnet), /Wrong cluster.*Aborting/);
+}
+
+async function testFeeEstimateSetsExplicitPayer() {
+  const payer = Keypair.generate();
+  const destination = Keypair.generate().publicKey;
+  let feeMessageSeen = false;
+  const connection = {
+    getLatestBlockhash: async () => ({ blockhash: Keypair.generate().publicKey.toBase58(), lastValidBlockHeight: 1 }),
+    getFeeForMessage: async (message: { accountKeys?: unknown[] }) => {
+      feeMessageSeen = true;
+      assert.ok(message);
+      return { context: { slot: 1 }, value: 5_000 };
+    },
+  } as unknown as Connection;
+  const transaction = new Transaction().add(SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: destination, lamports: 1 }));
+  const fee = await feeForTransaction(connection, transaction, payer.publicKey);
+  assert.equal(transaction.feePayer?.toBase58(), payer.publicKey.toBase58());
+  assert.equal(fee, 5_000n);
+  assert.equal(feeMessageSeen, true);
 }
 
 function testPlanAndFundingOutput() {
@@ -57,10 +78,11 @@ function testAllowlist() {
 
 async function main() {
   await testMockedConnectionGuards();
+  await testFeeEstimateSetsExplicitPayer();
   testPlanAndFundingOutput();
   testAccountingMathAndMismatchFailure();
   testAllowlist();
-  console.log("Proof tooling tests passed: mocked cluster check, plan/funding output, BigInt accounting, mismatch failure, and RPC allowlist.");
+  console.log("Proof tooling tests passed: fee-payer estimate, mocked cluster check, plan/funding output, BigInt accounting, mismatch failure, and RPC allowlist.");
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });

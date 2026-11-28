@@ -270,7 +270,8 @@ async function readDeployedSlot(connection: Connection): Promise<number> {
   return slot;
 }
 
-async function feeForTransaction(connection: Connection, transaction: Transaction): Promise<bigint> {
+export async function feeForTransaction(connection: Connection, transaction: Transaction, feePayer: PublicKey): Promise<bigint> {
+  transaction.feePayer = feePayer;
   const { blockhash } = await connection.getLatestBlockhash(CONFIRMED);
   transaction.recentBlockhash = blockhash;
   const fee = await connection.getFeeForMessage(transaction.compileMessage(), CONFIRMED);
@@ -348,11 +349,11 @@ async function main(): Promise<void> {
     duel: addresses.duel, vault: addresses.vault, systemProgram: SystemProgram.programId }).instruction();
   const joinBIx = await program.methods.joinDuel(new BN(MIN_BID.toString())).accounts({ bidder: wallets.bidderB.publicKey,
     duel: addresses.duel, vault: addresses.vault, systemProgram: SystemProgram.programId }).instruction();
-  const minterFees = await feeForTransaction(connection, new Transaction().add(...mintBuild.transaction.instructions));
-  const minterAtaFee = await feeForTransaction(connection, prepareBidderAtas);
-  const sellerFee = await feeForTransaction(connection, new Transaction().add(createIx));
-  const joinAFee = await feeForTransaction(connection, new Transaction().add(joinAIx));
-  const joinBFee = await feeForTransaction(connection, new Transaction().add(joinBIx));
+  const minterFees = await feeForTransaction(connection, new Transaction().add(...mintBuild.transaction.instructions), wallets.minter.publicKey);
+  const minterAtaFee = await feeForTransaction(connection, prepareBidderAtas, wallets.minter.publicKey);
+  const sellerFee = await feeForTransaction(connection, new Transaction().add(createIx), wallets.seller.publicKey);
+  const joinAFee = await feeForTransaction(connection, new Transaction().add(joinAIx), wallets.bidderA.publicKey);
+  const joinBFee = await feeForTransaction(connection, new Transaction().add(joinBIx), wallets.bidderB.publicKey);
   const concedeFee = joinAFee;
   const fundingDeficits = await logFundingDeficits(connection, wallets, mintRent, tokenRent, duelRent, {
     minter: minterFees + minterAtaFee, seller: sellerFee, bidderA: joinAFee + concedeFee, bidderB: joinBFee,
