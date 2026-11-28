@@ -1,8 +1,6 @@
 /**
- * Program IDL in camelCase format in order to be used in JS/TS.
- *
- * Note that this is only a type helper and is not the actual IDL. The original
- * IDL can be found at `target/idl/awan.json`.
+ * Anchor-generated TypeScript type included with app source so a frontend
+ * production build does not depend on the ignored target directory.
  */
 export type Awan = {
   "address": "8vZNXTex9JmPAADsTXVwwfTfVXUjbLBaTtassLD8dqvN",
