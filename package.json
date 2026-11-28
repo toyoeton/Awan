@@ -1,6 +1,6 @@
 {
   "engines": {
-    "node": "22.x"
+    "node": "24.x"
   },
   "dependencies": {
     "@coral-xyz/anchor": "^0.32.1",
