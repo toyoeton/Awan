@@ -14,6 +14,7 @@
     "build:devnet": "NO_DNA=1 anchor build --arch v0 && bash scripts/check-elf-flags.sh 0x0",
     "build": "npm run build:devnet && npm --prefix app run build",
     "preview": "npm --prefix app run preview -- --host 127.0.0.1",
+    "preflight": "bash scripts/preflight.sh",
     "lint": "bash scripts/lint.sh",
     "test:unit": "npm run sdk:test && npm run policy:test && npm run mandate:test && npm run keeper:test && npm run demo:test && npm run security:test",
     "verify": "bash scripts/verify.sh",
