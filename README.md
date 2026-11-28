@@ -2,7 +2,7 @@
 
 Awan is a two-bidder NFT auction on Solana: a seller escrows a supported one-of-one NFT, two buyers lock the listed maximum deposit, and they take turns raising the bid. The contract awards the NFT to the winner, pays the seller the winning bid, and returns unused or losing deposits. Ask first can recommend a bounded raise or concede; the bidder reviews the action and signs it with their wallet.
 
-**Release status:** The source implements the flows below, but the current program build has not been compared with the Devnet deployment. Present the user-signed auction flow on a tested Localnet or as a clearly labeled replay until Devnet equivalence is verified.
+**Devnet record supplied by the maintainer:** program `8vZNXTex9JmPAADsTXVwwfTfVXUjbLBaTtassLD8dqvN` was upgraded at slot `527123256`; the deployed bytes were reported identical to the `build:devnet` v0 artifact. This offline preparation did not query Devnet or independently repeat the byte comparison. A complete current seller-to-winner manual run: `<<CONFIRM>>`.
 
 | Capability | Status | What is available now |
 | --- | --- | --- |
@@ -12,7 +12,8 @@ Awan is a two-bidder NFT auction on Solana: a seller escrows a supported one-of-
 | Keeper settlement | Implemented | Finds expired rooms and can finalize or cancel them; it simulates first and requires explicit `--send`. |
 | Mandate signing and verification | Implemented | The owner signs scoped limits and the MCP registry verifies them off-chain. It has no transaction executor. |
 | Autopilot execution | Roadmap | **Mandate and verification now, execution next.** Autopilot currently recommends actions only. |
-| Devnet equivalence and mainnet | Pending / roadmap | Verify the deployed bytes and complete security, authorization, and deployment reviews before release. |
+| Devnet deployment | Maintainer-reported | Upgrade slot `527123256`; dumped bytes reportedly matched the v0 build. Use the verification snippet below to repeat the check. |
+| Mainnet | Roadmap | Devnet-only prototype; mainnet requires complete integration testing, persistent authorization, and independent review. |
 
 ## Architecture
 
@@ -31,7 +32,7 @@ flowchart TD
   Mandate -. no transaction executor configured .-> Disabled[Execution disabled]
 ```
 
-The auction program is the authority for room state, escrow, bid turns, and settlement. The JavaScript SDK provides typed room reads and unsigned builders. The frontend discovers browser wallets through Wallet Standard; Phantom is supported through its current Standard Wallet provider, without registering a second legacy Phantom adapter. Agent policy lives off-chain and never selects an amount using NFT text or an LLM. The optional MCP mandate registry verifies a signed mandate but is in-memory, and no server-side transaction signer is enabled.
+The auction program is the authority for room state, escrow, bid turns, and settlement. The JavaScript SDK provides typed room reads and unsigned builders. The frontend discovers browser wallets through Wallet Standard; Phantom is supported through its Standard Wallet provider. Agent policy lives off-chain and never selects an amount using NFT text or an LLM. Ask first keeps the connected wallet as signer. The optional MCP mandate verifier runs separately from the public site, stores registrations in memory, and has no transaction executor.
 
 ## How people and agents interact
 
@@ -52,27 +53,39 @@ The auction program is the authority for room state, escrow, bid turns, and sett
 - The mandate registry is process-local and clears on restart. Agent transaction execution is disabled.
 - The app displays metadata as text and artwork only. Metadata names, descriptions, and URIs are untrusted and never enter an agent prompt.
 - The program supports only classic SPL NFTs with decimals 0, supply 1, and no mint or freeze authority. Token-2022, Metaplex Core, and programmable NFTs are unsupported.
-- The deployed/demo target is Devnet; Localnet is supported for tests and rehearsals. Mainnet is unsupported, and the current source build has not been verified against the recorded Devnet deployment.
+- The deployed/demo target is Devnet; Localnet is supported for tests and rehearsals. The maintainer reports the deployed bytes match the v0 artifact; this offline preparation did not independently repeat that comparison. Mainnet is unsupported.
 - Settlement sends the NFT to the winning bidder wallet. There is no agent-to-owner NFT forwarding feature. External agent signing is disabled in the browser MVP, so an agent wallet distinct from the connected wallet cannot submit browser bids.
 - Persistent agent authorization and an on-chain delegate are out of scope for this MVP.
+- No in-app voice control is implemented. The program has not received an independent external security audit.
+- Settled room accounts are closed; the app does not keep a durable settlement history.
+- The Localnet full-agent-duel test has not completed successfully in the current toolchain. Its last observed failure was `invalid file header` while the Agave 3.1.10 validator tried to load the v3 artifact, before the test body ran.
 
 See [docs/SAFETY.md](docs/SAFETY.md) for the threat model and mitigations.
 
 ## Program and transaction references
 
 - Program ID: [`8vZNXTex9JmPAADsTXVwwfTfVXUjbLBaTtassLD8dqvN`](https://explorer.solana.com/address/8vZNXTex9JmPAADsTXVwwfTfVXUjbLBaTtassLD8dqvN?cluster=devnet)
-- Last recorded Devnet deployment transaction: [`4p6NWvA958Pz3ne4JnGQcKtz45wVjq9Tr8hFEuKrpFza4QghUSTVMW3zhs86ijoiwJ1u3gstSsvBVUmbthmk7mUX`](https://explorer.solana.com/tx/4p6NWvA958Pz3ne4JnGQcKtz45wVjq9Tr8hFEuKrpFza4QghUSTVMW3zhs86ijoiwJ1u3gstSsvBVUmbthmk7mUX?cluster=devnet)
+- Maintainer-reported upgrade slot: [`527123256`](https://explorer.solana.com/block/527123256?cluster=devnet).
 
-That deployment reference is the one recorded in the earlier demo notes; it is **not evidence that the current branch's later program changes are deployed**. No current-build auction transaction has been verified for this release. Confirm the program bytes and rehearse a complete flow before presenting a Devnet auction as live.
+The maintainer reports that a Devnet program dump compared byte-for-byte with the v0 artifact. Repeat the check from the repository root after building the Devnet-format program:
+
+```sh
+npm run build:devnet
+solana program dump 8vZNXTex9JmPAADsTXVwwfTfVXUjbLBaTtassLD8dqvN /tmp/awan-devnet.so --url devnet
+cmp /tmp/awan-devnet.so target/deploy/awan.so
+```
+
+This check was not repeated in this offline task. A complete current seller-to-winner Devnet rehearsal still needs manual confirmation: `<<CONFIRM>>`.
 
 ## Setup
 
-Requirements: Node.js, npm, Rust/Cargo, Solana CLI, Anchor CLI, and an Agave validator version compatible with the workspace SBF build.
+Requirements: Node.js 22, npm, Rust/Cargo, Solana CLI, Anchor CLI, and an Agave validator version compatible with the workspace SBF build. The repository pins Node 22 with `.nvmrc` and `engines`.
 
 ```sh
 npm ci
 npm --prefix app ci
 npm run build
+npm run preview
 ```
 
 The build architecture is explicit because local validators and Devnet may require different sBPF versions:
@@ -94,9 +107,9 @@ npm --prefix app run dev
 VITE_SOLANA_RPC_ENDPOINT=http://127.0.0.1:8899 npm --prefix app run dev
 ```
 
-Copy `app/.env.example` to `app/.env.local` to configure the optional RPC endpoint, program ID, and demo banner. If the RPC or program ID is unset, development mode uses Devnet and the program address from `target/idl/awan.json`, and displays one combined configuration warning. Production builds suppress configuration warnings. The DEMO MODE banner appears only when `VITE_AWAN_DEMO_MODE=true`.
+Copy `app/.env.example` to `app/.env.local` to configure the optional RPC endpoint and program ID. The app defaults to Devnet and the committed IDL/program address in `app/src/idl/`. Development mode shows a concise warning when defaults are used; production shows a muted RPC-unavailable line only when its endpoint cannot be reached. The DEMO MODE banner appears only when `VITE_AWAN_DEMO_MODE=true` is explicitly set in the build environment.
 
-The UI shows a Demo Mode banner on the configured Devnet or Localnet endpoint. The browser wallet remains the transaction signer.
+The public Vercel build is a static frontend only. It does not bundle the keeper script or MCP service. Ask first uses a one-use browser approval followed by a transaction signed by the connected wallet; no server signs the auction transaction. Configure Vercel with the repository root as the Root Directory, Node 22, install command `npm ci && npm --prefix app ci`, build command `npm --prefix app run build`, and output directory `app/dist`.
 
 ### Local tests
 
@@ -156,7 +169,7 @@ Reset finalizes ended two-bidder rooms and cancels expired one-bidder listings. 
 
 ## Roadmap
 
-1. Deploy and verify the current program build on Devnet; rehearse the complete seller-to-winner path.
+1. Rehearse the complete seller-to-winner flow on Devnet and record a transaction-backed result.
 2. Design and audit an on-chain mandate/delegate so scoped agent authority is enforceable by the program.
 3. Add durable, concurrency-safe mandate nonce and revocation state, authentication, and an audited agent signing service.
 4. Add Token-2022 and Metaplex Core support with explicit transfer and metadata handling.
@@ -164,4 +177,4 @@ Reset finalizes ended two-bidder rooms and cancels expired one-bidder listings. 
 
 ## Project provenance
 
-The repository history shows the basic auction protocol in October 2026, before the current agent work. Agent SDK/policy/mandate/keeper work and the current turn-based concede settlement changes were added in November 2026. An earlier concede implementation also appears in the October history. The team should describe that chronology accurately and confirm that the event's rules permit pre-existing protocol work; the event name and official eligibility rules have not been provided here.
+The core auction protocol predates the hackathon. The agent layer, current concede flow, positive minimum-bid protection, and related audit fixes were built for the event. Disclose that chronology and confirm the event rules allow pre-existing protocol work.

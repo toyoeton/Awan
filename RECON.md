@@ -1,5 +1,7 @@
 # Awan recon
 
+> **Historical record:** this file contains notes from earlier implementation and testing stages. Some sections below are stale or contradict the current README, QA matrix, and source. Use those current files and code as the source of truth; do not use this document as a release checklist.
+
 ## Project shape
 
 - Program: Anchor Rust program `awan`, ID `8vZNXTex9JmPAADsTXVwwfTfVXUjbLBaTtassLD8dqvN`.

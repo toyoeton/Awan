@@ -1,55 +1,75 @@
-# QA matrix
+# QA record
 
-This is a record of checks actually run for the current working tree. Unit tests use local mocks or pure policy functions. The Anchor integration suite was not run in this QA pass because no Localnet validator was available. No Devnet transactions were sent during this QA work.
+This records evidence available for the current release preparation on 2026-11-28. No Devnet RPC calls or transactions were made. A build, unit test, and browser preview check are different kinds of evidence; none substitutes for the Localnet program integration suite.
 
-## Test matrix and current results
+## Current release-prep checks
 
-| Area | Command / test | Coverage | Result |
-| --- | --- | --- | --- |
-| Build | `npm run build` | Anchor/SBF v0 build and React/Vite production build | **PASS**. In this audit, `anchor build --arch v0` and the app production build passed. Vite warns the minified app bundle is over 500 kB (about 1.03 MB). |
-| Static checks | `npm run lint` | Clippy, TypeScript QA/app type checks, `git diff --check` | **PASS**. Clippy suppresses only the existing `clippy::too_many_arguments` lint on shared `settle_payout`; the helper takes 11 explicit account/state arguments. |
-| SDK builders | `npm run sdk:test` | Six unsigned builders, proposal caps, bad inputs, low-balance signer failure | **PASS**. |
-| Policy | `npm run policy:test` | 1,500 generated states, off-turn gating, max/per-raise limits, walk-away concede, expiry, patience, terminal rooms, and the full Localnet duel's initial recommendation | **PASS**. The representative duel recommends a 3.5 SOL raise with reason: “It is the agent's turn; the raise is within the strategy, listing, and mandate limits.” |
-| Mandate and approval | `npm run mandate:test` | Signature, malformed amounts/nonces, expiry, caps, wrong room instance/scope, tampering, replay, revocation, repeated approve/consume | **PASS**. Ask-first checks room creation time, current bid, maximum and turn before transaction submission. |
-| Keeper | `npm run keeper:test` | Expired finalize/cancel, active/settled skip, simulation failure, spend/rent caps, wrong cluster, ambiguous confirmation timeout and duplicate prevention | **PASS**. |
-| Demo operations | `npm run demo:test` | Mint constraints/instructions, strict cluster endpoint guard, fixed opponent, reset selection, simulation-before-send | **PASS** after adding rejection for misleading Devnet hostnames and non-HTTP endpoints. |
-| Metadata and RPC abuse | `npm run security:test` | Prompt-injection strings kept as inert display text, URI protocol/private-host rejection, bounded exponential retry | **PASS**. |
-| Minimum bid validation and payout | `tests/awan.ts`: zero minimum, minimum above maximum, immediate concede, no-raise finalize | Reject invalid listing ranges and prove both settlement paths pay exactly the positive reserve with conserved lamports | Added after the last localnet run; must be run with compatible Agave. |
-| Full agent duel | `tests/awan.ts`: `Localnet full agent duel follows policy, one-use approval, raise, concede, and settlement` | Fresh NFT, listing, both joins, deterministic Ask-first raise, one-use room-bound approval, wallet signature, counter-bid, policy concede, NFT transfer, payout and lamport conservation | **Not completed**. The focused run built Flags `0x3`, then Localnet v3 program deployment failed under validator 3.1.10 with `invalid file header` before the test started. `npm run lint` type-checks the test source; use a compatible Agave validator to run it. |
-| Other Anchor integration tests | `tests/awan.ts` | Program instruction and settlement cases | **NOT RUN in this QA pass**. `npm run verify` stopped at the Localnet guard before invoking Anchor tests. |
-| End-to-end gate | `npm run verify` | Runs `npm run build`, `npm run lint`, `npm run test:unit`, then `npm run test:local` | **PARTIAL, not fully passing**. Build, lint, and all six unit commands passed. `test-local.sh` refused to continue because `127.0.0.1:8899` was not running. |
+| Check | Where and command | Result |
+| --- | --- | --- |
+| Production build | Workspace, Node 24.10.0: `npm run build` (`anchor build --arch v0`, then Vite production build) | **PASS**. ELF Flags `0x0`. Anchor emitted existing LTO/syscall warnings; Vite emitted the existing ~1.03 MB chunk warning. |
+| Production preview | Workspace: `npm run preview`; fetched `/` and `/favicon.ico` from loopback with curl | **PASS** for server start, HTML title/description, linked JS/CSS, and favicon delivery. No headless browser is installed, so browser console errors were **not checked**. |
+| Local Node target | Workspace runtime | **NOT VERIFIED**. The repository pins Node 22; the available runtime is Node 24.10.0. |
+| Clean-clone root install | `/tmp/awan-vercel-check`: `npm ci` | **PASS with warning**. It completed on Node 24 and warned that the configured engine is Node 22. |
+| Clean-clone app install | `/tmp/awan-vercel-check`: `npm --prefix app ci` | **FAIL / BLOCKED** by DNS `EAI_AGAIN` resolving `registry.npmjs.org`. The Vercel install command did not complete. |
+| Clean-clone contents | Local clone of committed `fix/min-bid` | **PASS**: no `target/`, `.keys/`, or `.env.local`; `app/src/idl/awan.json` and its TypeScript type are committed. The app build after a clean install remains unverified because install was blocked. |
+| `npm run lint` | Historical repository QA run, local static checks | **PASS as previously recorded**, not rerun during this release-prep session. |
+| Unit tests | Historical repository QA run, local process with mocks/pure functions; commands below | **PASS as previously recorded**, not rerun during this release-prep session. |
+| Localnet integration | `npm run test:local` | **NOT PASSING / NOT COMPLETE**. The full-agent-duel focused run stopped before its test body: Agave 3.1.10 reported `Failed to parse ELF file: invalid file header` loading the v3 artifact. Other current Anchor cases were not run in this release-prep session. |
 
-## Abuse-case mapping
+## Unit test suites recorded as passing
 
-| Abuse case | Test or behavior |
+These tests run locally and use mock RPC or pure functions; they do not contact Devnet or prove the Anchor program works on-chain.
+
+| Command | Test source | Coverage recorded |
+| --- | --- | --- |
+| `npm run sdk:test` | `clients/js/tests/agent-sdk.test.ts` | Six unsigned builders, caps, invalid inputs, insufficient-funds error mapping. |
+| `npm run policy:test` | `clients/js/tests/policy.test.ts` | 1,500 deterministic states, turn gating, limits, concede decisions, expiry, patience, terminal rooms. |
+| `npm run mandate:test` | `clients/js/tests/mandate.test.ts` | Signature and scope checks, malformed/tampered payloads, caps, expiry, replay, revocation, one-use approval. |
+| `npm run keeper:test` | `clients/js/tests/keeper.test.ts` | Expiry actions, skips, simulation errors, rent/spend caps, wrong cluster, duplicate prevention. |
+| `npm run demo:test` | `clients/js/tests/demo.test.ts` | Mint constraints/builders, cluster guard, opponent strategy, reset selection, simulate-before-send. |
+| `npm run security:test` | `clients/js/tests/security.test.ts` | Untrusted NFT metadata, URI restrictions, bounded read retries. |
+
+## Anchor integration cases
+
+All cases below are defined in `tests/awan.ts` and require Localnet plus a compatible Agave/validator version. Current source was type-checked in the historical lint run, but no passing current Localnet suite is claimed. The full-agent-duel entry is the observed loader failure described above.
+
+| Test name | Current evidence |
 | --- | --- |
-| Prompt-injection text in NFT name/URI | `security.test.ts`: metadata name remains plain display text; prompt-like descriptions are dropped; executable/local/private URI forms are rejected. Metadata is not part of policy inputs. |
-| Malformed mandate | `mandate.test.ts`: invalid lamport amount, invalid nonce, and invalid signature encoding are rejected. |
-| Double approval click | `mandate.test.ts`: second `resolve` and second `consume` fail for the same one-use approval. |
-| Agent signer out of funds | `agent-sdk.test.ts`: mocked fee/rent funding error is surfaced as a structured RPC failure; no real low-balance transaction was attempted. |
-| RPC failure and retry | `security.test.ts`: retry attempts and exponential delay are bounded; SDK applies retries only to read-only RPC calls. Keeper watch backs off after run-level RPC errors. |
-| Duplicate transaction | `keeper.test.ts`: after a mocked send succeeds on chain but confirmation times out, a subsequent scan observes the closed room and does not resubmit. |
+| `Rejects the seller from joining their own auction` | Not run in the current Localnet environment. |
+| `Rejects NFT mints with nonzero decimals` | Not run in the current Localnet environment. |
+| `Rejects a zero minimum reserve` | Not run in the current Localnet environment. |
+| `Rejects a minimum reserve above the maximum` | Not run in the current Localnet environment. |
+| `Rejects NFT mints whose supply is not one` | Not run in the current Localnet environment. |
+| `Rejects NFT mints with an active mint authority` | Not run in the current Localnet environment. |
+| `Rejects NFT mints with an active freeze authority` | Not run in the current Localnet environment. |
+| `Create Duel` | Not run in the current Localnet environment. |
+| `Both Bidders Join` | Not run in the current Localnet environment. |
+| `Bidders Raise` | Not run in the current Localnet environment. |
+| `Rejects concede by the off-turn bidder, seller, and outsider` | Not run in the current Localnet environment. |
+| `Rejects a substituted refund destination signer` | Not run in the current Localnet environment. |
+| `Rejects a substituted NFT destination; the refund destination is the signer` | Not run in the current Localnet environment. |
+| `Rejects the same wallet from joining both bidder slots` | Not run in the current Localnet environment. |
+| `Rejects concede when only one bidder has joined` | Not run in the current Localnet environment. |
+| `Concede settles atomically, refunds both deposits correctly, and closes escrow` | Not run in the current Localnet environment. |
+| `Concede immediately after both join pays exactly min_price and conserves lamports` | Not run in the current Localnet environment. |
+| `Finalize with no raises pays exactly min_price and conserves lamports` | Not run in the current Localnet environment. |
+| `Concede sweeps a donated vault lamport to the seller` | Not run in the current Localnet environment. |
+| `Concede creates the missing winner NFT account and charges its rent to the conceder` | Not run in the current Localnet environment. |
+| `Concede handles a winner whose standing bid equals max_price` | Not run in the current Localnet environment. |
+| `Localnet full agent duel follows policy, one-use approval, raise, concede, and settlement` | **Failed before test body**: validator 3.1.10 could not load the v3 program (`invalid file header`). This is a harness/toolchain failure, not a passing test and not evidence of an assertion failure. |
+| `Rejects a second concede after the room has closed` | Not run in the current Localnet environment. |
+| `Settles after the bidding deadline` | Not run in the current Localnet environment. |
+| `Finalize sweeps a donated vault lamport to the seller` | Not run in the current Localnet environment. |
+| `Join Duel - refused once the duel is full` | Not run in the current Localnet environment. |
+| `Cancels an expired one-bidder listing and returns the NFT and deposit` | Not run in the current Localnet environment. |
+| `Cancel listing sweeps a donated vault lamport to the seller` | Not run in the current Localnet environment. |
+| `Localnet keeper finalizes an expired duel and cancels an expired one-bidder listing` | Not run in the current Localnet environment. |
 
-## Running the complete gate
+An older Localnet run recorded 14 passing cases under Agave 4.1.2, before the current integration additions. That historical result does not cover all cases listed above. Use a validator compatible with the current `build:local` ELF Flags `0x3`, then run `npm run test:local` to establish current results.
 
-Start `solana-test-validator` in a separate terminal with the Agave version compatible with the workspace SBF output. Create and fund the ignored `.keys/test-wallet.json` using the Localnet-only instructions in the README, then run:
+## Browser bundle and authority boundaries
 
-```sh
-npm run verify
-```
-
-The full agent-duel integration test uses a 300-second room so NFT/account setup cannot consume its entire bidding window. Its diagnostic log prints the room status, turn match, mandate scope/expiry, caps, action, and reasons. A 60-second room could expire during setup; `decide()` then returns `none` because the room is no longer in the active bidding state. TypeScript compilation and pure policy tests are not evidence that Anchor transactions passed. This environment has Solana/Agave 3.1.10, not the requested Agave 4.1.2, and that validator rejected the v3 artifact before the integration test began. Do not change `Anchor.toml` to Devnet to work around this compatibility problem.
-
-## Runtime status reflected by these checks
-
-- Ask-first is implemented in the browser: a one-use local approval is followed by a transaction signed by the connected wallet.
-- Wallet mandate signing is implemented in the UI; the signed payload is copied for MCP registration. MCP verification works in the process-local registry and does not itself authorize an on-chain delegate.
-- The MCP runtime has no transaction executor. Autopilot is recommendation-only; automatic agent bidding is disabled.
-- Mandates and Ask-first approvals include the room `created_at` value so authorization does not normally carry across a re-list at the same PDA. The timestamp is in seconds, and the mandate registry remains in-memory: a still-valid mandate can be re-registered after an MCP restart.
-- The standalone keeper has an explicit send mode for expired two-bidder finalize and one-bidder cancellation. Its dry-run, simulation, caps, and mocked-RPC behavior are covered by unit tests; a live keeper send was not performed in this QA.
-- The NFT is delivered to the winning bidder wallet. No agent-wallet-to-owner forwarding feature exists. The browser disables external agent signing if its wallet differs from the connected wallet.
-- The program accepts only classic SPL mint NFTs with decimals 0, supply 1, and no mint or freeze authority. Devnet is the deployment/demo target and Localnet is for tests; mainnet is unsupported. The current source build has not been verified against the historical Devnet deployment reference.
-- Repository history shows the basic auction protocol in October 2026, earlier than the current November agent layer and turn-based concede settlement changes. An earlier concede implementation also appears in October. The applicable hackathon rules could not be checked because the event name/rule URL was not provided; confirm eligibility before submitting.
-- The post-build marker scan found no common private-key/API-token patterns in `app/dist`. `.keys/`, `test-ledger/`, `target/`, and `.env*` are ignored; local keypair files remain only in ignored directories and were not opened. The tracked git history scan found no common credential markers or secret-like file paths.
-
-`cargo fmt --all -- --check` was also inspected and reports formatting differences in existing Rust files. It is not part of `npm run lint`; no whole-program reformat was applied. The one Clippy exception is explicit in `scripts/lint.sh` and should be revisited if the payout helper is refactored.
+- Ask first creates a local one-use approval; clicking Approve invokes the connected wallet's transaction signing path. The public site does not contain an MCP server, keeper command, or server-side mandate registry.
+- The UI contains mandate message creation/revocation and policy recommendations. It does not load an agent keypair or sign with an agent wallet. Autopilot has no automatic transaction submission path; all bid transactions require a user click and connected-wallet signature.
+- Bundle text scans found no `api-key` value, base58 secret-key string, or 64-byte keypair JSON. Generic `secret` and `private` strings are present in bundled React/Solana cryptography dependencies (for example Web3 Ed25519 helpers); they are code, not embedded key material. `MCP` and `Autopilot` strings are UI copy, not bundled server/execution services.
+- This project has not received an independent external security audit. Devnet deployment facts in the README are maintainer-reported and were not independently queried in this offline run.

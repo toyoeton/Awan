@@ -47,6 +47,7 @@
 - **What happens / who is affected:** A demo cannot safely claim the current build is live on Devnet until the program account and deployed bytes are checked. The repo's recorded transaction is historical and does not prove that current source is deployed.
 - **Proof:** `solana program show --url devnet 8vZNXTex9JmPAADsTXVwwfTfVXUjbLBaTtassLD8dqvN` and a read-only `getAccountInfo` request both failed because this environment could not resolve `api.devnet.solana.com`. This is an RPC access failure, not proof that the account is absent.
 - **Smallest fix:** From a network that reaches Devnet, read the program account, dump its program bytes, compare them with the verified `--arch v0` artifact, and confirm the upgrade authority. Do not claim deployment until those checks pass. No transaction was sent here.
+- **Maintainer update (2026-11-28):** the maintainer reports an upgrade at slot `527123256` and a byte-for-byte comparison between the deployed dump and the v0 build. This offline release-prep task did not repeat the Devnet read or comparison; see the README verification snippet.
 
 ## Checks and evidence
 
