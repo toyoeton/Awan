@@ -11,7 +11,8 @@ This records evidence available for the current release preparation on 2026-11-2
 | Local Node target | Workspace runtime | **NOT VERIFIED**. The repository pins Node 22; the available runtime is Node 24.10.0. |
 | Clean-clone root install | `/tmp/awan-vercel-check`: `npm ci` | **PASS with warning**. It completed on Node 24 and warned that the configured engine is Node 22. |
 | Clean-clone app install | `/tmp/awan-vercel-check`: `npm --prefix app ci` | **FAIL / BLOCKED** by DNS `EAI_AGAIN` resolving `registry.npmjs.org`. The Vercel install command did not complete. |
-| Clean-clone contents | Local clone of committed `fix/min-bid` | **PASS**: no `target/`, `.keys/`, or `.env.local`; `app/src/idl/awan.json` and its TypeScript type are committed. The app build after a clean install remains unverified because install was blocked. |
+| Clean-clone contents | Local clone of committed `fix/min-bid` | **PASS**: no `target/`, `.keys/`, or `.env.local`; `app/src/idl/awan.json` and its TypeScript type are committed. |
+| Clean-clone source build | Local clone with the already-installed workspace `node_modules` linked in | **PASS** for `npm --prefix app run build` with no `target/` in the clone. This verifies committed imports, but is not a clean dependency install. |
 | `npm run lint` | Historical repository QA run, local static checks | **PASS as previously recorded**, not rerun during this release-prep session. |
 | Unit tests | Historical repository QA run, local process with mocks/pure functions; commands below | **PASS as previously recorded**, not rerun during this release-prep session. |
 | Localnet integration | `npm run test:local` | **NOT PASSING / NOT COMPLETE**. The full-agent-duel focused run stopped before its test body: Agave 3.1.10 reported `Failed to parse ELF file: invalid file header` loading the v3 artifact. Other current Anchor cases were not run in this release-prep session. |
