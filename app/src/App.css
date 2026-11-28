@@ -13,6 +13,9 @@ button, input { font: inherit; }
 .awan-endpoint { margin:1px 0 0; color:#85867d; font-size:12px; }
 .demo-mode-banner { margin:0 0 12px; padding:10px 12px; border:1px solid #d5f36a66; border-radius:8px; color:#d5f36a; font-size:12px; letter-spacing:.04em; }
 .config-warning { margin:0 0 12px; padding:8px 12px; border:1px solid #d5f36a66; border-radius:8px; color:#d5f36a; font-size:12px; line-height:1.45; }
+.rpc-warning { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.rpc-warning button { flex:none; border:0; background:transparent; color:#d5f36a; font:inherit; text-decoration:underline; cursor:pointer; }
+.rpc-status { margin:0 0 12px; color:#85867d; font-size:11px; }
 .awan-header .wallet-adapter-button { height:40px; padding:0 15px; border:1px solid #3a3c32; border-radius:10px; background:#20211b; color:#ecece6; font:600 13px 'DM Sans',sans-serif; transition:.18s ease; }
 .awan-header .wallet-adapter-button:hover { background:#2a2c22; }
 .awan-wallet-line { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; margin:0 0 28px; color:#a7a89e; font-size:12px; }

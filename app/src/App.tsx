@@ -133,6 +133,8 @@ const App: FC = () => {
   const [settled, setSettled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [rpcState, setRpcState] = useState<"checking" | "online" | "offline">("checking");
+  const [rpcRetry, setRpcRetry] = useState(0);
   const [userRole, setUserRole] = useState<UserRole>("bidder");
 
   const [joinAmount, setJoinAmount] = useState("2");
@@ -179,6 +181,28 @@ const App: FC = () => {
   const [cancelling, setCancelling] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createdDuelAddress, setCreatedDuelAddress] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const checkRpc = async () => {
+      let timeout: number | undefined;
+      try {
+        await Promise.race([
+          connection.getVersion(),
+          new Promise<never>((_, reject) => { timeout = window.setTimeout(() => reject(new Error("RPC timeout")), 8000); }),
+        ]);
+        if (active) setRpcState("online");
+      } catch {
+        if (active) setRpcState("offline");
+      } finally {
+        if (timeout !== undefined) window.clearTimeout(timeout);
+      }
+    };
+    setRpcState("checking");
+    void checkRpc();
+    const interval = window.setInterval(() => void checkRpc(), 30_000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [connection, rpcRetry]);
 
   async function readNftMetadata(mintAddress: string): Promise<NftMetadata | null> {
     try {
@@ -870,6 +894,11 @@ const App: FC = () => {
       </div>
       {IS_DEMO_MODE && <p className="demo-mode-banner" role="status">DEMO MODE · {NETWORK_LABEL}</p>}
       {CONFIG_WARNING && <p className="config-warning" role="status">Configuration warning: {CONFIG_WARNING}</p>}
+      {rpcState === "offline" && <p className="config-warning rpc-warning" role="status">
+        {NETWORK_LABEL} RPC is unreachable. Check your internet connection or RPC endpoint.
+        <button type="button" onClick={() => setRpcRetry((attempt) => attempt + 1)}>Retry</button>
+      </p>}
+      {rpcState === "checking" && <p className="rpc-status" role="status">Checking {NETWORK_LABEL} RPC…</p>}
 
       {connected && publicKey && (
         <p className="awan-wallet-line">
