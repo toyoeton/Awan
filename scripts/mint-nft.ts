@@ -16,6 +16,18 @@ async function main() {
   const runtime = createDemoRuntime();
   printMode(runtime.cluster, send);
   const rent = await getMinimumBalanceForRentExemptMint(runtime.connection);
+  const payerBalance = await runtime.connection.getBalance(runtime.payer.publicKey, "confirmed");
+  // The mint and its associated token account are rent-funded by the payer;
+  // two signatures (payer and new mint) also require a transaction fee.
+  const tokenAccountRent = await runtime.connection.getMinimumBalanceForRentExemption(165, "confirmed");
+  const estimatedPerMint = rent + tokenAccountRent + 10_000;
+  const estimatedTotal = estimatedPerMint * (send ? count : 1);
+  if (payerBalance < estimatedTotal) {
+    throw new Error(`Demo mint payer ${runtime.payer.publicKey.toBase58()} has ${(payerBalance / 1e9).toFixed(6)} SOL; ` +
+      `${send ? `${count} NFT(s) need` : "one simulated NFT needs"} approximately ${(estimatedTotal / 1e9).toFixed(6)} SOL ` +
+      `(${(estimatedPerMint / 1e9).toFixed(6)} SOL each) for account rent and fees. ` +
+      `Fund this Devnet wallet, then retry. No transaction was sent.`);
+  }
   for (let index = 0; index < count; index += 1) {
     const mint = Keypair.generate();
     const { transaction, tokenAccount } = buildDemoNftMintTransaction({ payer: runtime.payer.publicKey, owner,
