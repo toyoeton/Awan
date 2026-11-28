@@ -1,6 +1,6 @@
 # Awan pre-demo audit
 
-**Scope:** critical/high findings only. Initial review was on 27 Nov 2026. The approved min-bid fix is now applied on `fix/min-bid`; builds and unit tests pass, but Localnet integration tests and Devnet deployment equivalence remain unverified. No Devnet transaction was sent. The current Devnet state could not be read because this environment cannot resolve `api.devnet.solana.com`.
+**Scope:** critical/high findings and release blockers. Initial review was on 27 Nov 2026; this status was rechecked on 28 Nov. The min-bid fix is applied on `fix/min-bid`. The production build and offline preflight pass. Unit suites passed in the prior QA run but were not rerun during this status check. The Localnet integration suite is still incomplete, and the maintainer-reported Devnet byte comparison was not independently repeated. No Devnet transaction was sent. The latest Helius Devnet RPC attempt failed DNS resolution (`EAI_AGAIN`).
 
 ## Findings
 
@@ -51,15 +51,17 @@
 
 ## Checks and evidence
 
-- Program ID agrees in `declare_id!`, `Anchor.toml`, `target/idl/awan.json`, and the generated JS program/PDA sources: `8vZNXTex9JmPAADsTXVwwfTfVXUjbLBaTtassLD8dqvN`.
+- Program ID agrees in `declare_id!`, `Anchor.toml`, the committed frontend IDL/type under `app/src/idl/`, and generated JS program/PDA sources: `8vZNXTex9JmPAADsTXVwwfTfVXUjbLBaTtassLD8dqvN`. The ignored `target/idl/awan.json` is no longer tracked; the frontend does not import from `target/`.
 - `npm run build:local`: **PASS**, Anchor `--arch v3`, Flags `0x3`.
 - `npm run build:devnet`: **PASS**, Anchor `--arch v0`, Flags `0x0`; toolchain emitted non-fatal LTO/syscall warnings.
-- `npm run build`: **PASS** for the Devnet-format Anchor artifact and frontend. Vite reports the existing ~1.03 MB minified chunk warning.
-- `npm run lint`: **PASS**; the new integration test source is type-checked, not executed.
-- `npm run test:unit`: **PASS** (SDK, policy, mandates/approvals, keeper, demo operations, metadata/RPC security).
-- `npm run test:local`: **NOT RUN**; the guard refused because `127.0.0.1:8899` was unavailable. Installed validator is Agave 3.1.10; Agave 4.1.2 is not installed. No Anchor integration tests passed in this run.
+- `npm run build` (28 Nov): **PASS** for the Devnet-format Anchor artifact and frontend; Flags `0x0`. Anchor emitted existing LTO/syscall warnings, and Vite reports the existing ~1.03 MB minified chunk warning.
+- `npm run lint` and `npm run test:unit`: **PASS in the prior QA run**, not rerun during this status check. They cover SDK builders, policy, mandate/approval, keeper, demo operations, and metadata/RPC security.
+- `npm run test:local`: **NOT PASSING / NOT COMPLETE**. The focused full-agent-duel test stopped before its body when Agave 3.1.10 rejected the v3 artifact with `invalid file header`. Other current Anchor cases have no passing result in this run; Agave 4.1.2 was not available.
+- Vercel clean clone: root `npm ci` passed with a Node 24 vs Node 22 engine warning; app `npm ci` failed on npm registry DNS (`EAI_AGAIN`). The app source build passed in a clone with existing workspace dependency directories linked, without `target/`, `.keys/`, or `.env.local`; this does not establish a clean install.
+- Production preview: page, JS, CSS, and favicon returned HTTP 200. No headless browser was available, so console errors and responsive layouts were not visually verified.
+- `npm run preflight` (28 Nov): **PASS**; clean Git status, Devnet-format Flags `0x0`, configured program ID and cluster, and credential scan.
 - `scripts/deploy-devnet.sh`: **NOT RUN** as required. It now requires `--yes`; no Devnet transaction was sent.
-- Devnet program lookup: **UNAVAILABLE** due DNS failure. No Devnet transaction was sent.
+- Devnet program lookup: **UNAVAILABLE** due RPC DNS failure. The maintainer reports upgrade slot `527123256` and a matching v0 artifact comparison, but this was not independently verified here. No Devnet transaction was sent.
 - On-chain checks reviewed statically: `create_duel` now enforces `0 < min_price <= max_price`; `join_duel` requires each opening bid to meet the minimum; `raise` must beat the other standing bid and cannot exceed max; shared payout checks the winning bid is at least min. `finalize` and `concede` use that same helper. Existing and new payout/conservation integration tests were not run on-chain here.
 
 ## Items requiring disclosure or follow-up
@@ -67,7 +69,7 @@
 - The demo NFTs minted by `mint:nft` are classic SPL one-of-one tokens with zero decimals and revoked mint authority; the program also requires no freeze authority. They have no Metaplex metadata. The minimum auction duration is 60 seconds, so a 2-minute demo is allowed.
 - `demo:seed` checks both local recorded mints and the derived room address before creating a listing. `demo:reset` now refreshes active room addresses after a send and prunes closed rooms from local state; the pruning helper has a passing unit test. The actual Localnet transactions were not run here.
 - Settlement sends the NFT directly to the winning bidder's wallet. There is no agent-wallet-to-owner forwarding flow. External agent signing is disabled in the browser; Autopilot is recommendation-only. Mandate signing/verification is off-chain and in-memory. The keeper is separate and can send only finalize/cancel-expired when explicitly invoked with `--send`.
-- `.gitignore` ignores `.keys/`, `test-ledger/`, `target/`, and now `.env*`. Local ignored key material exists in `.keys/`, `test-ledger/`, and `target/deploy/`; none was opened or printed. No tracked secret paths were found in git history. The generated app bundle still needs a credential scan before recording/sharing.
+- `.gitignore` ignores `.keys/`, `test-ledger/`, `target/`, and `.env*`. The supplied RPC credential was removed from the ignored `app/.env.local`; its RPC setting is blank. The app production bundle scan and preflight found no API credential URL, base58 key candidate, or keypair JSON. Generic `secret`/`private` text comes from React/Solana cryptography dependencies. Local keypair artifacts remain in ignored directories and were not opened; they are not in the clone or deployed bundle.
 - Existing commit history contains auction/program work before the recent agent and concede work. The hackathon name and official eligibility rules were not supplied, so eligibility of pre-existing protocol work cannot be confirmed. Disclose the earlier protocol and identify the agent layer/concede work as the hackathon additions; check the organizer's rules before submission.
 - `docs/DEMO.md` lists five likely live-demo failures and fallbacks. Recorded screens must carry a persistent `REPLAY` label and must not be described as live transactions.
 
