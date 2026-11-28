@@ -8,6 +8,7 @@ test-ledger
 .yarn
 .surfpool
 .keys/
+.keys/proof-*.json
 .env*
 !**/.env.example
 

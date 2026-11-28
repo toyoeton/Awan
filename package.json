@@ -16,7 +16,7 @@
     "preview": "npm --prefix app run preview -- --host 127.0.0.1",
     "preflight": "bash scripts/preflight.sh",
     "lint": "bash scripts/lint.sh",
-    "test:unit": "npm run sdk:test && npm run policy:test && npm run mandate:test && npm run keeper:test && npm run demo:test && npm run security:test",
+    "test:unit": "npm run sdk:test && npm run policy:test && npm run mandate:test && npm run keeper:test && npm run demo:test && npm run security:test && npm run proof:devnet:test",
     "verify": "bash scripts/verify.sh",
     "deploy:devnet": "NO_DNA=1 bash scripts/deploy-devnet.sh",
     "test:local": "bash scripts/test-local.sh",
@@ -32,6 +32,9 @@
     "demo:opponent": "NO_DNA=1 npx ts-node scripts/demo-opponent.ts",
     "demo:reset": "NO_DNA=1 npx ts-node scripts/demo-reset.ts",
     "demo:test": "NO_DNA=1 npx ts-node clients/js/tests/demo.test.ts",
+    "proof:devnet": "NO_DNA=1 npx ts-node scripts/proof-devnet.ts",
+    "proof:devnet:fund": "NO_DNA=1 npx ts-node scripts/proof-devnet.ts --fund",
+    "proof:devnet:test": "NO_DNA=1 npx ts-node clients/js/tests/proof-devnet.test.ts",
     "agent:dry-run": "NO_DNA=1 npx ts-node scripts/agent-dry-run.ts",
     "mcp:server": "NO_DNA=1 npx ts-node scripts/awan-mcp.ts"
   },

@@ -160,6 +160,21 @@ npm run demo:reset -- --send
 
 Reset finalizes ended two-bidder rooms and cancels expired one-bidder listings. It leaves active rooms untouched. See [docs/DEMO.md](docs/DEMO.md) for the presenter flow and [docs/QA.md](docs/QA.md) for the test matrix.
 
+## Verify it yourself
+
+The Devnet proof runner mints a fresh compliant NFT, creates a 0.1 SOL reserve / 1 SOL maximum auction, joins two funded bidders, has the bidder whose turn it is concede, and checks the resulting NFT transfer, rent refunds, transaction fees, wallet balance deltas, and closed room. Both bidders' associated token accounts are created by the minter before the balance snapshot so the conceder pays only transaction fees during the measured flow. It defaults to dry-run and sends nothing; `--send` simulates, sends, and confirms each transaction in order. RPC simulations cannot see earlier unsent transactions, so dry-run prints the plan and funding check but does not simulate state-dependent steps.
+
+Keep all four JSON keypairs in ignored `.keys/` files. Set `AWAN_RPC` in the shell to the Devnet endpoint you intend to use. Nonstandard RPC hosts require an exact Helius host in `AWAN_ALLOW_RPC_HOST`; neither variable belongs in a committed file.
+
+```sh
+npm run proof:devnet
+npm run proof:devnet:fund
+npm run proof:devnet -- --send
+npm run proof:devnet:test
+```
+
+The proof command expects `.keys/proof-seller.json`, `.keys/proof-a.json`, `.keys/proof-b.json`, and `.keys/proof-minter.json`. The funding helper prints exact `solana transfer` commands using your current Solana CLI wallet as payer; it sends nothing. A successful or failed assertion report is written to [docs/PROOF.md](docs/PROOF.md), with Devnet explorer links and the program's last-deployed slot. Do not commit private RPC endpoint values or keypair data.
+
 ## Verification commands
 
 - `npm run lint` — Clippy, TypeScript checks, and whitespace validation. The existing `settle_payout` helper has a documented Clippy argument-count exception.
