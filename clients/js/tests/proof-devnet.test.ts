@@ -9,7 +9,7 @@ import {
 } from "../../../scripts/proof-devnet";
 
 async function testMockedConnectionGuards() {
-  const devnet = { getGenesisHash: async () => "EtWTRABZaYq6iMfeYKouRu166VU2xqa1" };
+  const devnet = { getGenesisHash: async () => "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" };
   await assertDevnetGenesis(devnet);
   const mainnet = { getGenesisHash: async () => "mainnet-genesis-hash" };
   await assert.rejects(() => assertDevnetGenesis(mainnet), /Wrong cluster.*Aborting/);
