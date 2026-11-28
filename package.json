@@ -1,10 +1,39 @@
 {
+  "engines": {
+    "node": "22.x"
+  },
   "dependencies": {
     "@coral-xyz/anchor": "^0.32.1",
     "@solana/kit": "^8.4.0",
     "@solana/spl-token": "^0.4.15",
     "@solana/web3.js": "^1.99.0",
     "buffer": "^6.0.3"
+  },
+  "scripts": {
+    "build:local": "NO_DNA=1 anchor build --arch v3 && bash scripts/check-elf-flags.sh 0x3",
+    "build:devnet": "NO_DNA=1 anchor build --arch v0 && bash scripts/check-elf-flags.sh 0x0",
+    "build": "npm run build:devnet && npm --prefix app run build",
+    "preview": "npm --prefix app run preview -- --host 127.0.0.1",
+    "preflight": "bash scripts/preflight.sh",
+    "lint": "bash scripts/lint.sh",
+    "test:unit": "npm run sdk:test && npm run policy:test && npm run mandate:test && npm run keeper:test && npm run demo:test && npm run security:test",
+    "verify": "bash scripts/verify.sh",
+    "deploy:devnet": "NO_DNA=1 bash scripts/deploy-devnet.sh",
+    "test:local": "bash scripts/test-local.sh",
+    "sdk:test": "NO_DNA=1 npx ts-node clients/js/tests/agent-sdk.test.ts",
+    "sdk:demo": "NO_DNA=1 npx ts-node scripts/sdk-demo.ts",
+    "policy:test": "NO_DNA=1 npx ts-node clients/js/tests/policy.test.ts",
+    "mandate:test": "NO_DNA=1 npx ts-node clients/js/tests/mandate.test.ts",
+    "security:test": "NO_DNA=1 npx ts-node clients/js/tests/security.test.ts",
+    "keeper": "NO_DNA=1 npx ts-node scripts/keeper.ts",
+    "keeper:test": "NO_DNA=1 npx ts-node clients/js/tests/keeper.test.ts",
+    "mint:nft": "NO_DNA=1 npx ts-node scripts/mint-nft.ts",
+    "demo:seed": "NO_DNA=1 npx ts-node scripts/demo-seed.ts",
+    "demo:opponent": "NO_DNA=1 npx ts-node scripts/demo-opponent.ts",
+    "demo:reset": "NO_DNA=1 npx ts-node scripts/demo-reset.ts",
+    "demo:test": "NO_DNA=1 npx ts-node clients/js/tests/demo.test.ts",
+    "agent:dry-run": "NO_DNA=1 npx ts-node scripts/agent-dry-run.ts",
+    "mcp:server": "NO_DNA=1 npx ts-node scripts/awan-mcp.ts"
   },
   "devDependencies": {
     "@codama/nodes-from-anchor": "^1.5.6",

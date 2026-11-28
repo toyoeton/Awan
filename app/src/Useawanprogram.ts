@@ -2,8 +2,9 @@ import { useMemo } from "react";
 import { AnchorProvider, Program } from "@coral-xyz/anchor";
 import { PublicKey, type Transaction, type VersionedTransaction } from "@solana/web3.js";
 import { useAnchorWallet, useConnection } from "@solana/wallet-adapter-react";
-import idl from "../../target/idl/awan.json";
-import type { Awan } from "../../target/types/awan";
+import idl from "./idl/awan.json";
+import type { Awan } from "./idl/awan";
+import { PROGRAM_ID } from "./config";
 
 // Anchor requires a Wallet even for reads. This fallback has no signing
 // capability, so visitors can browse the public marketplace before connecting.
@@ -26,6 +27,6 @@ export function useAwanProgram(): Program<Awan> {
       commitment: "confirmed",
     });
 
-    return new Program<Awan>(idl as Awan, provider);
+    return new Program<Awan>({ ...idl, address: PROGRAM_ID } as Awan, provider);
   }, [connection, wallet]);
 }

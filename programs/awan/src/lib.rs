@@ -34,6 +34,10 @@ pub mod awan {
         ctx.accounts.finalize(&ctx.bumps)
     }
 
+    pub fn concede(ctx: Context<Concede>) -> Result<()> {
+        ctx.accounts.concede(&ctx.bumps)
+    }
+
     pub fn cancel_listing(ctx: Context<CancelListing>) -> Result<()> {
         ctx.accounts.cancel_listing(&ctx.bumps)
     }

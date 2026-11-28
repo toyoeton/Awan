@@ -11,6 +11,12 @@ pub struct CreateDuel<'info> {
     #[account(mut)]
     pub seller: Signer<'info>,
 
+    #[account(
+        constraint = nft_mint.decimals == 0 @ AwanError::InvalidMintDecimals,
+        constraint = nft_mint.supply == 1 @ AwanError::InvalidMintSupply,
+        constraint = nft_mint.mint_authority.is_none() @ AwanError::MintAuthorityNotRevoked,
+        constraint = nft_mint.freeze_authority.is_none() @ AwanError::FreezeAuthorityNotRevoked,
+    )]
     pub nft_mint: Account<'info, Mint>,
 
     #[account(
@@ -54,7 +60,8 @@ impl<'info> CreateDuel<'info> {
         duration_seconds: i64,
         bumps: &CreateDuelBumps,
     ) -> Result<()> {
-        require!(max_price > min_price, AwanError::BidBelowMin);
+        require!(min_price > 0, AwanError::MinBidMustBePositive);
+        require!(min_price <= max_price, AwanError::MinBidAboveMax);
         require!((60..=2_592_000).contains(&duration_seconds), AwanError::InvalidDuration);
 
         self.duel.set_inner(Duel {

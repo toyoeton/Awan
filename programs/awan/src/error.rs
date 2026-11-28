@@ -31,6 +31,30 @@ pub enum AwanError {
 
     #[msg("The auction deadline has passed.")]
     AuctionEnded,
+
+    #[msg("NFT mint must have zero decimals.")]
+    InvalidMintDecimals,
+
+    #[msg("NFT mint supply must be exactly one.")]
+    InvalidMintSupply,
+
+    #[msg("NFT mint authority must be revoked.")]
+    MintAuthorityNotRevoked,
+
+    #[msg("NFT freeze authority must be revoked.")]
+    FreezeAuthorityNotRevoked,
+
+    #[msg("The seller cannot join their own auction as a bidder.")]
+    SellerCannotBid,
+
+    #[msg("The minimum bid must be greater than zero.")]
+    MinBidMustBePositive,
+
+    #[msg("The minimum bid cannot exceed the maximum bid.")]
+    MinBidAboveMax,
+
+    #[msg("The winning bid is below the minimum bid.")]
+    WinningBidBelowMin,
 }
 
 

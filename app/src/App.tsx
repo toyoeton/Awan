@@ -1,14 +1,47 @@
 import { FC, useEffect, useState } from "react";
-import { PublicKey } from "@solana/web3.js";
+import { PublicKey, SystemProgram } from "@solana/web3.js";
 import { BN } from "@coral-xyz/anchor";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { useAwanProgram } from "./Useawanprogram";
 import { NETWORK_LABEL } from "./SolanaProvider";
+import { CONFIG_WARNING, CONFIG_WARNING_DETAILS, IS_DEMO_MODE } from "./config";
+import { AskFirstQueue, AskFirstRequest } from "../../clients/js/src/ask-first";
+import { createMandateMessage, createMandateRevocationMessage, MandateV1 } from "../../clients/js/src/mandate-format";
+import { PolicyDecision, PolicyStrategy, decide } from "../../clients/js/src/policy";
+import { AgentMandate, DuelView } from "../../clients/js/src/agent-sdk";
+import { DisplayMetadata, resolveMetadataUrl, selectDisplayMetadata } from "../../clients/js/src/untrusted-metadata";
 import "./App.css";
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 type UserRole = "bidder" | "lister";
+type AgentMode = "off" | "ask-first" | "autopilot";
+type AgentPreset = "cautious" | "balanced" | "aggressive";
+type AgentHistoryItem = { id: string; at: number; action: string; amount?: bigint; signature?: string; reason: string };
+
+const AGENT_PRESETS: Record<AgentPreset, { incrementSol: string; perBidSol: string; aggression: string; patience: string; walkAway: string }> = {
+  cautious: { incrementSol: "0.1", perBidSol: "0.25", aggression: "0.2", patience: "30", walkAway: "0.7" },
+  balanced: { incrementSol: "0.25", perBidSol: "1", aggression: "0.5", patience: "15", walkAway: "0.9" },
+  aggressive: { incrementSol: "0.1", perBidSol: "2", aggression: "0.8", patience: "0", walkAway: "1" },
+};
+
+function formatLamports(lamports: bigint): string {
+  const whole = lamports / BigInt(LAMPORTS_PER_SOL);
+  const fraction = (lamports % BigInt(LAMPORTS_PER_SOL)).toString().padStart(9, "0").replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : whole.toString();
+}
+
+function localDateTimeValue(unixSeconds: number): string {
+  const date = new Date(unixSeconds * 1000);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+function supportedCluster(endpoint: string): "devnet" | "localnet" | null {
+  const value = endpoint.toLowerCase();
+  if (value.includes("localhost") || value.includes("127.0.0.1")) return "localnet";
+  if (value.includes("devnet")) return "devnet";
+  return null;
+}
 
 function solToLamports(value: string): BN {
   const trimmed = value.trim();
@@ -17,17 +50,6 @@ function solToLamports(value: string): BN {
   }
   const [whole, fraction = ""] = trimmed.split(".");
   return new BN(whole).mul(new BN(LAMPORTS_PER_SOL)).add(new BN(fraction.padEnd(9, "0") || "0"));
-}
-
-function resolveMetadataUrl(value: string): string | undefined {
-  if (value.startsWith("ipfs://")) return `https://ipfs.io/ipfs/${value.slice(7).replace(/^ipfs\//, "")}`;
-  if (value.startsWith("ar://")) return `https://arweave.net/${value.slice(5)}`;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" ? url.toString() : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 type NftVisualData = {
@@ -39,7 +61,7 @@ type NftVisualData = {
   badge: string;
 };
 
-type NftMetadata = { name: string; symbol?: string; image?: string };
+type NftMetadata = DisplayMetadata;
 
 function buildNftVisualData(mintAddress?: string, forcedTitle?: string): NftVisualData {
   const source = (mintAddress ?? "Awan NFT").trim() || "Awan NFT";
@@ -102,7 +124,7 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 const App: FC = () => {
-  const { publicKey, connected } = useWallet();
+  const { publicKey, connected, signMessage } = useWallet();
   const { connection } = useConnection();
   const program = useAwanProgram();
 
@@ -111,6 +133,8 @@ const App: FC = () => {
   const [settled, setSettled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [rpcState, setRpcState] = useState<"checking" | "online" | "offline">("checking");
+  const [rpcRetry, setRpcRetry] = useState(0);
   const [userRole, setUserRole] = useState<UserRole>("bidder");
 
   const [joinAmount, setJoinAmount] = useState("2");
@@ -119,6 +143,27 @@ const App: FC = () => {
 
   const [raising, setRaising] = useState(false);
   const [raiseError, setRaiseError] = useState<string | null>(null);
+  const [askFirstQueue] = useState(() => new AskFirstQueue());
+  const [pendingRaiseApproval, setPendingRaiseApproval] = useState<AskFirstRequest | null>(null);
+  const [pendingConcedeApproval, setPendingConcedeApproval] = useState<{ id: string; key: string; duel: string; roomCreatedAt: string; turn: string; expiresAt: number } | null>(null);
+  const [agentExpanded, setAgentExpanded] = useState(false);
+  const [agentMode, setAgentMode] = useState<AgentMode>("off");
+  const [agentPreset, setAgentPreset] = useState<AgentPreset>("balanced");
+  const [agentWallet, setAgentWallet] = useState("");
+  const [agentMaxBid, setAgentMaxBid] = useState("4");
+  const [agentPerBidLimit, setAgentPerBidLimit] = useState(AGENT_PRESETS.balanced.perBidSol);
+  const [agentAggression, setAgentAggression] = useState(AGENT_PRESETS.balanced.aggression);
+  const [agentPatience, setAgentPatience] = useState(AGENT_PRESETS.balanced.patience);
+  const [agentWalkAway, setAgentWalkAway] = useState(AGENT_PRESETS.balanced.walkAway);
+  const [agentExpiry, setAgentExpiry] = useState("");
+  const [agentMandate, setAgentMandate] = useState<{ value: MandateV1; id: string } | null>(null);
+  const [agentNotice, setAgentNotice] = useState<string | null>(null);
+  const [agentError, setAgentError] = useState<string | null>(null);
+  const [agentHistory, setAgentHistory] = useState<AgentHistoryItem[]>([]);
+  const [turnObservedAt, setTurnObservedAt] = useState(Math.floor(Date.now() / 1000));
+  const [lastHistoryDecision, setLastHistoryDecision] = useState("");
+  const [conceding, setConceding] = useState(false);
+  const [concedeError, setConcedeError] = useState<string | null>(null);
 
 
   const [listingMinPrice, setListingMinPrice] = useState("2");
@@ -136,6 +181,28 @@ const App: FC = () => {
   const [cancelling, setCancelling] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createdDuelAddress, setCreatedDuelAddress] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const checkRpc = async () => {
+      let timeout: number | undefined;
+      try {
+        await Promise.race([
+          connection.getVersion(),
+          new Promise<never>((_, reject) => { timeout = window.setTimeout(() => reject(new Error("RPC timeout")), 8000); }),
+        ]);
+        if (active) setRpcState("online");
+      } catch {
+        if (active) setRpcState("offline");
+      } finally {
+        if (timeout !== undefined) window.clearTimeout(timeout);
+      }
+    };
+    setRpcState("checking");
+    void checkRpc();
+    const interval = window.setInterval(() => void checkRpc(), 30_000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [connection, rpcRetry]);
 
   async function readNftMetadata(mintAddress: string): Promise<NftMetadata | null> {
     try {
@@ -163,12 +230,13 @@ const App: FC = () => {
       if (!uri) return { name, symbol };
       const jsonUrl = resolveMetadataUrl(uri);
       if (!jsonUrl) return { name, symbol };
-      const response = await fetch(jsonUrl, { signal: AbortSignal.timeout(8000) });
+      const response = await fetch(jsonUrl, { signal: AbortSignal.timeout(8000), credentials: "omit", redirect: "error" });
       if (!response.ok) return { name, symbol };
-      const json = await response.json();
-      const image = typeof json.image === "string" ? json.image : undefined;
-      const resolvedImage = image ? resolveMetadataUrl(image) : undefined;
-      return { name: typeof json.name === "string" ? json.name : name, symbol, image: resolvedImage };
+      const contentLength = Number(response.headers.get("content-length") ?? 0);
+      if (contentLength > 1_000_000) return { name, symbol };
+      const text = await response.text();
+      if (text.length > 1_000_000) return { name, symbol };
+      return selectDisplayMetadata(JSON.parse(text), { name, symbol });
     } catch {
       return null;
     }
@@ -188,6 +256,27 @@ const App: FC = () => {
     const timer = window.setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (duel?.endsAt) setAgentExpiry(localDateTimeValue(duel.endsAt.toNumber()));
+    else if (duel?.createdAt && duel?.durationSeconds) {
+      setAgentExpiry(localDateTimeValue(duel.createdAt.toNumber() + duel.durationSeconds.toNumber()));
+    } else setAgentExpiry("");
+    setPendingRaiseApproval(null);
+    setLastHistoryDecision("");
+  }, [duelAddress, duel?.endsAt?.toString(), duel?.createdAt?.toString(), duel?.durationSeconds?.toString()]);
+
+  useEffect(() => {
+    setTurnObservedAt(now);
+  }, [duel?.turn?.toBase58()]);
+
+  useEffect(() => {
+    if (pendingRaiseApproval && pendingRaiseApproval.expiresAt <= now) setPendingRaiseApproval(null);
+  }, [pendingRaiseApproval?.id, pendingRaiseApproval?.expiresAt, now]);
+
+  useEffect(() => {
+    if (pendingConcedeApproval && pendingConcedeApproval.expiresAt <= now) setPendingConcedeApproval(null);
+  }, [pendingConcedeApproval?.id, pendingConcedeApproval?.expiresAt, now]);
 
   async function loadMyNfts() {
     setNftLoadError(null);
@@ -246,8 +335,8 @@ const App: FC = () => {
       const minLamports = solToLamports(listingMinPrice);
       const maxLamports = solToLamports(listingMaxPrice);
       const durationSeconds = Number(listingDuration);
-      if (minLamports.lten(0) || maxLamports.lte(minLamports)) {
-        throw new Error("Enter a minimum above zero and a maximum higher than the minimum.");
+      if (minLamports.lten(0) || maxLamports.lt(minLamports)) {
+        throw new Error("Enter a minimum above zero and a maximum at least as high as the minimum.");
       }
       if (!Number.isInteger(durationSeconds) || durationSeconds < 60 || durationSeconds > 2_592_000) {
         throw new Error("Auction duration must be from 1 minute to 30 days.");
@@ -424,23 +513,214 @@ const App: FC = () => {
 
   async function handleRaise(newBidLamports: BN) {
     setRaiseError(null);
-    if (!program || !publicKey) {
+    if (!publicKey || !duel) {
       setRaiseError("Connect a wallet first.");
       return;
     }
     try {
+      const leading = duel.bidA.gte(duel.bidB) ? duel.bidA : duel.bidB;
+      const request = askFirstQueue.create({
+        owner: publicKey.toBase58(),
+        agent: publicKey.toBase58(),
+        duel: getDuelPda().toBase58(),
+        roomCreatedAt: duel.createdAt.toString(),
+        amountLamports: BigInt(newBidLamports.toString()),
+        currentBidLamports: BigInt(leading.toString()),
+        maxBidLamports: BigInt(duel.maxPrice.toString()),
+        maxPerRaiseLamports: BigInt(duel.maxPrice.toString()),
+        reasons: ["You selected this bid amount.", "It is bounded by the room maximum price."],
+        expiresAt: now + 120,
+      }, now);
+      setPendingRaiseApproval(request);
+      setAgentExpanded(true);
+    } catch (err: any) {
+      setRaiseError(err.message ?? "Could not create the approval request.");
+    }
+  }
+
+  async function approveRaise() {
+    setRaiseError(null);
+    const request = pendingRaiseApproval;
+    if (!request || !program || !publicKey || !duel || request.owner !== publicKey.toBase58()) {
+      setRaiseError("The pending bid approval no longer matches the connected wallet.");
+      return;
+    }
+    const currentBid = duel.bidA.gte(duel.bidB) ? duel.bidA : duel.bidB;
+    if (request.duel !== getDuelPda().toBase58() || request.roomCreatedAt !== duel.createdAt.toString() ||
+        request.amountLamports <= BigInt(currentBid.toString()) ||
+        request.amountLamports > BigInt(duel.maxPrice.toString()) ||
+        duel.turn.toBase58() !== publicKey.toBase58() || now >= duel.endsAt.toNumber()) {
+      setPendingRaiseApproval(null);
+      setRaiseError("This approval expired or belongs to a different room instance or bid turn.");
+      return;
+    }
+    try {
+      askFirstQueue.resolve(request.id, publicKey.toBase58(), "approve", now);
+      askFirstQueue.consume(request.id, publicKey.toBase58(), now);
       setRaising(true);
-      await program.methods
-        .raise(newBidLamports)
+      const signature = await program.methods
+        .raise(new BN(request.amountLamports.toString()))
         .accounts({ bidder: publicKey, duel: getDuelPda() })
         .rpc();
+      setPendingRaiseApproval(null);
+      const txUrl = `${connection.rpcEndpoint.includes("devnet") ? "https://explorer.solana.com/tx/" + signature + "?cluster=devnet" : ""}`;
+      setAgentHistory((history) => {
+        const matching = history.findIndex((entry) => entry.action === "Raise" && entry.amount === request.amountLamports && !entry.signature);
+        if (matching < 0) return [{ id: signature, at: now, action: "Raise", amount: request.amountLamports,
+          signature: txUrl || signature, reason: "Approved by the wallet and submitted." }, ...history].slice(0, 5);
+        return history.map((entry, index) => index === matching
+          ? { ...entry, signature: txUrl || signature, reason: "Approved by the wallet and submitted." } : entry);
+      });
       await loadDuel();
       await loadMarketplace();
     } catch (err: any) {
       setRaiseError(err.message ?? "Raise failed.");
+      setPendingRaiseApproval(null);
     } finally {
       setRaising(false);
     }
+  }
+
+  function rejectRaise() {
+    if (pendingRaiseApproval && publicKey) {
+      try { askFirstQueue.resolve(pendingRaiseApproval.id, publicKey.toBase58(), "reject", now); } catch { /* stale approval */ }
+      setAgentHistory((history) => [{ id: pendingRaiseApproval.id, at: now, action: "Rejected",
+        amount: pendingRaiseApproval.amountLamports, reason: "You rejected the proposed bid." }, ...history].slice(0, 5));
+    }
+    setPendingRaiseApproval(null);
+  }
+
+  function applyAgentPreset(preset: AgentPreset) {
+    setAgentPreset(preset);
+    const defaults = AGENT_PRESETS[preset];
+    setAgentPerBidLimit(defaults.perBidSol);
+    setAgentAggression(defaults.aggression);
+    setAgentPatience(defaults.patience);
+    setAgentWalkAway(defaults.walkAway);
+  }
+
+  async function createSignedMandate() {
+    setAgentError(null);
+    setAgentNotice(null);
+    if (!publicKey || !signMessage || !duel || !duelAddress || !program) {
+      setAgentError("Connect a message-signing wallet and open a room.");
+      return;
+    }
+    try {
+      const cluster = supportedCluster(connection.rpcEndpoint);
+      if (!cluster) throw new Error("Use Devnet or Localnet to create a mandate.");
+      const nonceBytes = new Uint8Array(16);
+      globalThis.crypto.getRandomValues(nonceBytes);
+      const nonce = [...nonceBytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      const expirySeconds = Math.floor(new Date(agentExpiry).getTime() / 1000);
+      if (!Number.isFinite(expirySeconds) || expirySeconds <= now) throw new Error("Mandate expiry must be in the future.");
+      const expiresAt = new Date(expirySeconds * 1000).toISOString();
+      const maxBidLamports = BigInt(solToLamports(agentMaxBid).toString());
+      const maxPerRaiseLamports = BigInt(solToLamports(agentPerBidLimit).toString());
+      if (maxBidLamports > BigInt(duel.maxPrice.toString())) throw new Error("Maximum bid cannot exceed this room's maximum price.");
+      if (maxPerRaiseLamports > maxBidLamports) throw new Error("Maximum increase per turn cannot exceed the total bid cap.");
+      const mandate: MandateV1 = {
+        version: 1, cluster, program: program.programId.toBase58(),
+        duel: getDuelPda().toBase58(), owner: publicKey.toBase58(),
+        roomCreatedAt: duel.createdAt.toString(),
+        agent: new PublicKey(agentWallet.trim() || publicKey.toBase58()).toBase58(),
+        maxBidLamports: maxBidLamports.toString(),
+        maxPerRaiseLamports: maxPerRaiseLamports.toString(), expiresAt, nonce,
+      };
+      const message = createMandateMessage(mandate);
+      const signature = await signMessage(new TextEncoder().encode(message));
+      const signatureBase64 = btoa(String.fromCharCode(...signature));
+      const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(message));
+      const mandateId = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      setAgentMandate({ value: mandate, id: mandateId });
+      await navigator.clipboard.writeText(JSON.stringify({ mandate, signatureBase64 }));
+      setAgentNotice("Signed mandate copied. Register it with the MCP server to activate its limits.");
+    } catch (err: any) {
+      setAgentError(err.message ?? "Could not sign the mandate.");
+    }
+  }
+
+  async function revokeAgent() {
+    setAgentError(null);
+    setAgentNotice(null);
+    setAgentExpanded(true);
+    try {
+      if (agentMandate && signMessage) {
+        const message = createMandateRevocationMessage(agentMandate.value, agentMandate.id);
+        const signature = await signMessage(new TextEncoder().encode(message));
+        const signatureBase64 = btoa(String.fromCharCode(...signature));
+        await navigator.clipboard.writeText(JSON.stringify({ mandateId: agentMandate.id, signatureBase64 }));
+        setAgentNotice("Signed revocation copied. Submit it with awan_revoke_mandate.");
+      } else {
+        setAgentNotice("Autopilot disabled.");
+      }
+      rejectRaise();
+      setAgentMode("off");
+      setAgentMandate(null);
+    } catch (err: any) {
+      setAgentError(err.message ?? "Could not revoke the agent mandate.");
+    }
+  }
+
+  async function handleConcede(skipConfirmation = false) {
+    setConcedeError(null);
+    if (!program || !duel || !publicKey || !isMyTurn || now >= duel.endsAt.toNumber()) return;
+    if (!skipConfirmation && !window.confirm("Concede this auction? Your escrowed SOL will be refunded, and the other bidder receives the NFT and their standing bid is paid to the seller.")) return;
+    const bidderA = duel.bidderA as PublicKey;
+    const winner = bidderA.equals(publicKey) ? duel.bidderB : bidderA;
+    const tokenProgram = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+    const associatedTokenProgram = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+    const [vault] = PublicKey.findProgramAddressSync([new TextEncoder().encode("vault"), getDuelPda().toBuffer()], program.programId);
+    const associatedAddress = (owner: PublicKey) => PublicKey.findProgramAddressSync(
+      [owner.toBuffer(), tokenProgram.toBuffer(), duel.nftMint.toBuffer()], associatedTokenProgram,
+    )[0];
+    try {
+      setConceding(true);
+      await program.methods.concede().accountsPartial({
+        conceder: publicKey,
+        duel: getDuelPda(),
+        vault,
+        seller: duel.seller,
+        winner,
+        nftMint: duel.nftMint,
+        vaultNftAccount: associatedAddress(vault),
+        winnerNftAccount: associatedAddress(winner),
+        tokenProgram,
+        associatedTokenProgram,
+        systemProgram: SystemProgram.programId,
+      }).rpc();
+      await loadDuel();
+      await loadMarketplace();
+    } catch (err: any) {
+      setConcedeError(err.message ?? "Could not concede this auction.");
+    } finally {
+      setConceding(false);
+    }
+  }
+
+  function rejectConcede() {
+    if (pendingConcedeApproval) {
+      setLastHistoryDecision(pendingConcedeApproval.key);
+      setAgentHistory((history) => [{ id: pendingConcedeApproval.id, at: now, action: "Rejected concede",
+        reason: "You rejected the proposed concede." }, ...history].slice(0, 5));
+    }
+    setPendingConcedeApproval(null);
+  }
+
+  async function approveConcede() {
+    const approval = pendingConcedeApproval;
+    if (!approval || !duel || !publicKey || approval.expiresAt <= now || approval.duel !== getDuelPda().toBase58() ||
+        approval.roomCreatedAt !== duel.createdAt.toString() ||
+        approval.turn !== publicKey.toBase58() || !isMyTurn || now >= duel.endsAt.toNumber()) {
+      setPendingConcedeApproval(null);
+      setAgentError("The concede approval expired or no longer matches this turn.");
+      return;
+    }
+    setLastHistoryDecision(approval.key);
+    setPendingConcedeApproval(null);
+    setAgentHistory((history) => [{ id: approval.id, at: now, action: "Concede approved",
+      reason: "Approved for this turn; the connected wallet will review the transaction." }, ...history].slice(0, 5));
+    await handleConcede(true);
   }
 
   function getRaiseOptions(): { label: string; lamports: BN; sol: number }[] {
@@ -465,6 +745,140 @@ const App: FC = () => {
   const nftPreviewMint = duel ? duel.nftMint.toBase58() : "AwanDeck";
   const isMyTurn =
     duel && publicKey && duel.turn.toBase58() === publicKey.toBase58();
+  const canConcede = Boolean(
+    isMyTurn && duel && publicKey &&
+    !duel.seller.equals(publicKey) &&
+    (duel.bidderA.equals(publicKey) || duel.bidderB.equals(publicKey)) &&
+    Object.keys(duel.status)[0] === "open" && now < duel.endsAt.toNumber()
+  );
+  const agentCluster = supportedCluster(connection.rpcEndpoint);
+  const agentExpirySeconds = agentExpiry ? Math.floor(new Date(agentExpiry).getTime() / 1000) : 0;
+  let agentDecision: PolicyDecision | null = null;
+  let agentDecisionError: string | null = null;
+  if (agentMode !== "off" && duel && publicKey && agentCluster) {
+    try {
+      const rawStatus = Object.keys(duel.status)[0];
+      const bidderA = duel.bidderA.toBase58() === PublicKey.default.toBase58() ? null : duel.bidderA.toBase58();
+      const bidderB = duel.bidderB.toBase58() === PublicKey.default.toBase58() ? null : duel.bidderB.toBase58();
+      const bidA = BigInt(duel.bidA.toString());
+      const bidB = BigInt(duel.bidB.toString());
+      const currentBid = bidA > bidB ? bidA : bidB;
+      const agentRoom: DuelView = {
+        address: getDuelPda().toBase58(), seller: duel.seller.toBase58(), nftMint: duel.nftMint.toBase58(),
+        minPrice: BigInt(duel.minPrice.toString()), maxPrice: BigInt(duel.maxPrice.toString()),
+        bidderA, bidderB, bidA, bidB, turn: rawStatus === "open" ? duel.turn.toBase58() : null,
+        currentBid, nextBidMinimum: currentBid > 0n ? currentBid + 1n : BigInt(duel.minPrice.toString()),
+        durationSeconds: BigInt(duel.durationSeconds.toString()), createdAt: BigInt(duel.createdAt.toString()),
+        endsAt: rawStatus === "open" ? BigInt(duel.endsAt.toString()) : null,
+        status: rawStatus === "open" && now < duel.endsAt.toNumber() ? "bidding" : rawStatus === "open" ? "ended" :
+          rawStatus === "settled" ? "settled" : now >= duel.createdAt.toNumber() + duel.durationSeconds.toNumber() ? "expired" : "waiting_for_second_bidder",
+        rawStatus: rawStatus === "open" ? "open" : rawStatus === "settled" ? "settled" : "awaitingBidders",
+      };
+      const maxBid = BigInt(solToLamports(agentMaxBid).toString());
+      const preset = AGENT_PRESETS[agentPreset];
+      const strategy: PolicyStrategy = {
+        maxBid,
+        minIncrement: BigInt(solToLamports(preset.incrementSol).toString()),
+        aggression: Number(agentAggression),
+        patience: Number(agentPatience),
+        walkAway: Number(agentWalkAway),
+      };
+      const policyAgent = new PublicKey(agentWallet.trim() || publicKey.toBase58()).toBase58();
+      const mandate: AgentMandate = {
+        id: agentMandate?.id ?? "local-policy-preview", agent: policyAgent, duel: agentRoom.address,
+        cluster: agentCluster, maxBid, perRaiseLimit: BigInt(solToLamports(agentPerBidLimit).toString()),
+        expiresAt: agentExpirySeconds, revoked: false,
+      };
+      agentDecision = decide({ room: agentRoom, cluster: agentCluster, nowSeconds: now,
+        secondsOnTurn: Math.max(0, now - turnObservedAt) }, mandate, strategy);
+    } catch (err: any) {
+      agentDecisionError = err.message ?? "Agent settings are invalid.";
+    }
+  }
+
+  useEffect(() => {
+    if (agentMode === "off" || !duel || !publicKey || !agentDecision) return;
+    const key = `${getDuelPda().toBase58()}:${agentDecision.action}:${agentDecision.amount?.toString() ?? ""}:${duel.turn.toBase58()}:${duel.bidA.toString()}:${duel.bidB.toString()}`;
+    if (key === lastHistoryDecision) return;
+    setLastHistoryDecision(key);
+    const action = agentDecision.action === "raise" ? "Raise" : agentDecision.action === "concede" ? "Concede" :
+      agentDecision.action === "hold" ? "Wait" : "No action";
+    setAgentHistory((history) => [{ id: key, at: now, action, amount: agentDecision?.amount,
+      reason: agentDecision?.reasons[0] ?? "No action is available." }, ...history].slice(0, 5));
+  }, [agentMode, duel?.turn?.toBase58(), duel?.bidA?.toString(), duel?.bidB?.toString(), agentDecision?.action,
+    agentDecision?.amount?.toString(), agentDecision?.reasons[0], publicKey?.toBase58()]);
+
+  useEffect(() => {
+    if ((agentMode !== "ask-first" && agentMode !== "autopilot") || !agentDecision ||
+        agentDecision.action !== "raise" || agentDecision.amount === undefined || !duel || !publicKey || agentExpirySeconds <= now) return;
+    if (pendingRaiseApproval?.amountLamports === agentDecision.amount && pendingRaiseApproval.duel === getDuelPda().toBase58()) return;
+    try {
+      if (agentWallet.trim() && new PublicKey(agentWallet.trim()).toBase58() !== publicKey.toBase58()) return;
+      const leading = duel.bidA.gte(duel.bidB) ? duel.bidA : duel.bidB;
+      const maxBidLamports = BigInt(solToLamports(agentMaxBid).toString());
+      const perRaiseLamports = BigInt(solToLamports(agentPerBidLimit).toString());
+      const approval = askFirstQueue.create({
+        owner: publicKey.toBase58(), agent: publicKey.toBase58(), duel: getDuelPda().toBase58(),
+        roomCreatedAt: duel.createdAt.toString(),
+        amountLamports: agentDecision.amount, currentBidLamports: BigInt(leading.toString()),
+        maxBidLamports, maxPerRaiseLamports: perRaiseLamports,
+        reasons: agentDecision.reasons, expiresAt: Math.min(agentExpirySeconds, now + 120),
+      }, now);
+      setRaiseError(null);
+      setPendingRaiseApproval(approval);
+      setAgentExpanded(true);
+    } catch (err: any) {
+      setAgentError(err.message ?? "Could not prepare this bid for approval.");
+    }
+  }, [agentMode, agentDecision?.action, agentDecision?.amount?.toString(), duel?.turn?.toBase58(),
+    duel?.bidA?.toString(), duel?.bidB?.toString(), pendingRaiseApproval?.amountLamports?.toString(),
+    publicKey?.toBase58(), agentWallet, agentMaxBid, agentPerBidLimit, agentExpirySeconds, now]);
+
+  const concedeDecisionKey = agentDecision?.action === "concede" && duel && publicKey
+    ? `${getDuelPda().toBase58()}:${duel.createdAt.toString()}:concede:${duel.turn.toBase58()}:${duel.bidA.toString()}:${duel.bidB.toString()}` : "";
+
+  useEffect(() => {
+    if ((agentMode !== "ask-first" && agentMode !== "autopilot") || !concedeDecisionKey || !duel || !publicKey ||
+        !isMyTurn || !agentCluster || agentExpirySeconds <= now || concedeDecisionKey === lastHistoryDecision ||
+        pendingConcedeApproval?.key === concedeDecisionKey) return;
+    const bytes = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(bytes);
+    const id = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    setPendingConcedeApproval({ id, key: concedeDecisionKey, duel: getDuelPda().toBase58(), roomCreatedAt: duel.createdAt.toString(),
+      turn: publicKey.toBase58(), expiresAt: Math.min(agentExpirySeconds, now + 120) });
+    setAgentExpanded(true);
+  }, [agentMode, concedeDecisionKey, duel?.turn?.toBase58(), duel?.bidA?.toString(), duel?.bidB?.toString(),
+    publicKey?.toBase58(), isMyTurn, agentCluster, agentExpirySeconds, now, lastHistoryDecision, pendingConcedeApproval?.key]);
+
+  const rivalIsLeading = Boolean(duel && publicKey &&
+    (duel.bidA.gte(duel.bidB) ? !duel.bidderA.equals(publicKey) : !duel.bidderB.equals(publicKey)));
+  const decisionLine = pendingRaiseApproval
+    ? `Raise to ${formatLamports(pendingRaiseApproval.amountLamports)} SOL. ${rivalIsLeading ? "Rival raised; under your limit." : "Within your bid limit."}`
+    : pendingConcedeApproval ? "Concede now. Your remaining deposit is returned; the other bidder receives the NFT."
+    : !duel ? "Open an auction room to get a bid recommendation."
+    : agentMode === "off" ? "Agent is off."
+    : !agentCluster ? "Agent recommendations are unavailable on this cluster."
+    : agentDecisionError ? "Review the agent settings and try again."
+    : !isMyTurn ? "Wait. It is not your turn."
+    : agentDecision?.action === "raise" && agentDecision.amount !== undefined
+      ? `Raise to ${formatLamports(agentDecision.amount)} SOL. ${rivalIsLeading ? "Rival raised; under your limit." : "Within your bid and per-bid limits."}`
+    : agentDecision?.action === "concede" ? "Concede now. The price passed your walk-away limit."
+    : agentDecision?.action === "hold" ? "Wait. Your patience setting has not elapsed."
+    : "No bid is available within your settings.";
+  const currentBidLamports = duel ? BigInt((duel.bidA.gte(duel.bidB) ? duel.bidA : duel.bidB).toString()) : 0n;
+  let bidRoomLeft = 0n;
+  try { bidRoomLeft = BigInt(solToLamports(agentMaxBid).toString()) - currentBidLamports; } catch { /* input error is shown below */ }
+  if (bidRoomLeft < 0n) bidRoomLeft = 0n;
+  const agentDeadline = duel ? Object.keys(duel.status)[0] === "open" ? duel.endsAt.toNumber() :
+    duel.createdAt.toNumber() + duel.durationSeconds.toNumber() : 0;
+  const timeRemaining = Math.max(0, agentDeadline - now);
+  const timeRemainingText = timeRemaining >= 3600 ? `${Math.floor(timeRemaining / 3600)}h ${Math.floor((timeRemaining % 3600) / 60)}m` :
+    timeRemaining >= 60 ? `${Math.floor(timeRemaining / 60)} min` : `${timeRemaining}s`;
+  const activeAgentError = agentError ?? raiseError ?? agentDecisionError ?? (duelAddress && !duel && !loading ? error : null);
+  const agentWalletMismatch = Boolean(publicKey && agentWallet.trim() && (() => {
+    try { return new PublicKey(agentWallet.trim()).toBase58() !== publicKey.toBase58(); }
+    catch { return false; }
+  })());
 
   return (
     <div className="awan-app">
@@ -478,6 +892,15 @@ const App: FC = () => {
         </div>
         <WalletMultiButton />
       </div>
+      {IS_DEMO_MODE && <p className="demo-mode-banner" role="status">DEMO MODE · {NETWORK_LABEL}</p>}
+      {import.meta.env.DEV && CONFIG_WARNING && <p className="config-warning" title={CONFIG_WARNING_DETAILS} role="status">{CONFIG_WARNING}</p>}
+      {rpcState === "offline" && (import.meta.env.DEV
+        ? <p className="config-warning rpc-warning" role="status">
+          {NETWORK_LABEL} RPC is unreachable. Check your internet connection or RPC endpoint.
+          <button type="button" onClick={() => setRpcRetry((attempt) => attempt + 1)}>Retry</button>
+        </p>
+        : <p className="rpc-production-status" role="status">{NETWORK_LABEL} is temporarily unreachable.</p>)}
+      {import.meta.env.DEV && rpcState === "checking" && <p className="rpc-status" role="status">Checking {NETWORK_LABEL} RPC…</p>}
 
       {connected && publicKey && (
         <p className="awan-wallet-line">
@@ -638,15 +1061,81 @@ const App: FC = () => {
                     onClick={() => handleRaise(opt.lamports)}
                     disabled={!isMyTurn || raising}
                   >
-                    {opt.label} ({opt.sol.toFixed(2)} SOL)
+                    {opt.label} ({formatLamports(BigInt(opt.lamports.toString()))} SOL)
                   </button>
                 ))}
+                {canConcede && <button className="awan-button awan-button-danger" onClick={() => void handleConcede()} disabled={conceding || raising}>{conceding ? "Conceding…" : "Concede and forfeit"}</button>}
                 {getRaiseOptions().length === 0 && <span className="hint">The maximum price has been reached. The auction will settle after its timer ends.</span>}
               </div>
               {raiseError && <p className="awan-error">{raiseError}</p>}
+              {concedeError && <p className="awan-error">{concedeError}</p>}
 
             </div>
           )}
+          <section className="agent-panel" aria-label="Auction agent">
+            {publicKey ? <div className="agent-panel__header">
+              <button className="agent-panel__toggle" aria-expanded={agentExpanded} onClick={() => setAgentExpanded((expanded) => !expanded)}>
+                Agent: {agentMode === "off" ? "Off" : agentMode === "ask-first" ? "Ask first" : "Autopilot"}
+              </button>
+              {agentMode === "autopilot" && <button className="agent-panel__revoke" onClick={revokeAgent}>Revoke</button>}
+            </div> : <div className="agent-panel__connect"><span>Connect a wallet to use the agent.</span><WalletMultiButton /></div>}
+            {agentExpanded && publicKey && <div className="agent-panel__body">
+              {!agentCluster ? <p className="agent-warning">Agent supports Devnet or Localnet.</p> : loading ?
+                <p className="agent-muted">Loading auction room…</p> : activeAgentError ?
+                <p className="agent-error" role="alert"><span>{activeAgentError}</span>
+                  <button onClick={() => { setAgentError(null); setRaiseError(null); if (duelAddress) void loadDuel(); else void loadMarketplace(); }}>Retry</button>
+                </p> : <>
+                <div className="agent-mode-switch" role="group" aria-label="Agent mode">
+                  {(["off", "ask-first", "autopilot"] as AgentMode[]).map((mode) => (
+                    <button key={mode} className={agentMode === mode ? "is-active" : ""} aria-pressed={agentMode === mode}
+                      onClick={() => { if (mode === "off" && pendingRaiseApproval) rejectRaise(); if (mode === "off" && pendingConcedeApproval) rejectConcede(); setAgentMode(mode); }}>
+                      {mode === "ask-first" ? "Ask first" : mode === "autopilot" ? "Autopilot" : "Off"}
+                    </button>
+                  ))}
+                </div>
+                <label className="agent-field"><span>Preset</span><select value={agentPreset} onChange={(event) => applyAgentPreset(event.target.value as AgentPreset)}>
+                  <option value="cautious">Cautious</option><option value="balanced">Balanced</option><option value="aggressive">Aggressive</option>
+                </select></label>
+                <label className="agent-field"><span>Max bid (SOL)</span><input inputMode="decimal" value={agentMaxBid} onChange={(event) => setAgentMaxBid(event.target.value)} /></label>
+                <p className="agent-decision" aria-live="polite">{decisionLine}</p>
+                {pendingRaiseApproval && <div className="agent-approval">
+                  <button className="agent-approve" onClick={approveRaise} disabled={raising || !isMyTurn || pendingRaiseApproval.expiresAt <= now}>
+                    {raising ? "Waiting for wallet…" : `Approve ${formatLamports(pendingRaiseApproval.amountLamports)} SOL`}
+                  </button>
+                  <button className="agent-reject" onClick={rejectRaise} disabled={raising}>Reject</button>
+                </div>}
+                {pendingConcedeApproval && <div className="agent-approval">
+                  <button className="agent-approve" onClick={() => void approveConcede()} disabled={!isMyTurn || pendingConcedeApproval.expiresAt <= now}>Approve concede</button>
+                  <button className="agent-reject" onClick={rejectConcede}>Reject</button>
+                </div>}
+                {agentMode === "autopilot" && <p className="agent-muted">Autopilot recommends only. Each transaction still needs your approval.</p>}
+                {agentWalletMismatch && <p className="agent-muted">External agent signing is disabled in this MVP.</p>}
+                {duel && <p className="agent-status">{formatLamports(bidRoomLeft)} SOL left, {timeRemainingText}</p>}
+                {agentNotice && <p className="agent-muted" role="status">{agentNotice}</p>}
+                <details className="agent-advanced"><summary>Advanced</summary>
+                  <label className="agent-field"><span>Agent wallet (optional)</span><input type="password" autoComplete="off" spellCheck={false} value={agentWallet} onChange={(event) => setAgentWallet(event.target.value)} placeholder="Use connected wallet" /></label>
+                  <label className="agent-field"><span>Per-bid limit (SOL)</span><input inputMode="decimal" value={agentPerBidLimit} onChange={(event) => setAgentPerBidLimit(event.target.value)} /></label>
+                  <label className="agent-field"><span>Aggression (0–1)</span><input type="number" min="0" max="1" step="0.1" value={agentAggression} onChange={(event) => setAgentAggression(event.target.value)} /></label>
+                  <label className="agent-field"><span>Patience (seconds)</span><input type="number" min="0" step="1" value={agentPatience} onChange={(event) => setAgentPatience(event.target.value)} /></label>
+                  <label className="agent-field"><span>Walk-away ratio</span><input type="number" min="0" max="1" step="0.05" value={agentWalkAway} onChange={(event) => setAgentWalkAway(event.target.value)} /></label>
+                  <label className="agent-field"><span>Mandate expiry</span><input type="datetime-local" value={agentExpiry} onChange={(event) => setAgentExpiry(event.target.value)} /></label>
+                  <button className="agent-sign" onClick={createSignedMandate} disabled={!signMessage || !duel}>Sign mandate</button>
+                </details>
+                <details className="agent-history"><summary>History</summary>
+                  {agentHistory.length === 0 ? <p className="agent-muted">No decisions yet.</p> : agentHistory.slice(0, 5).map((entry) => (
+                    <details className="agent-history__item" key={entry.id}>
+                      <summary><time>{new Date(entry.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
+                        <span>{entry.action}</span>{entry.amount !== undefined && <span>{formatLamports(entry.amount)} SOL</span>}
+                        {entry.signature && (entry.signature.startsWith("https://")
+                          ? <a href={entry.signature} target="_blank" rel="noreferrer">tx {entry.signature.split("/tx/")[1]?.slice(0, 6)}…</a>
+                          : <span>tx {entry.signature.slice(0, 6)}…</span>)}
+                      </summary><p>{entry.reason}</p>
+                    </details>
+                  ))}
+                </details>
+              </>}
+            </div>}
+          </section>
         </>
       ) : (
         <div className="awan-card listing-card">

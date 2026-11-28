@@ -4,7 +4,7 @@ use anchor_spl::{
     associated_token::AssociatedToken,
     token::{self, CloseAccount, Mint, Token, TokenAccount, Transfer as TokenTransfer},
 };
-use crate::{state::*, AwanError};
+use crate::{instructions::concede::sweep_vault_dust, state::*, AwanError};
 
 #[derive(Accounts)]
 pub struct CancelListing<'info> {
@@ -28,6 +28,7 @@ pub struct CancelListing<'info> {
     pub vault_nft_account: Account<'info, TokenAccount>,
     #[account(init_if_needed, payer = caller, associated_token::mint = nft_mint, associated_token::authority = seller)]
     pub seller_nft_account: Account<'info, TokenAccount>,
+    #[account(mut)]
     pub bidder_a: Option<SystemAccount<'info>>,
     pub token_program: Program<'info, Token>,
     pub associated_token_program: Program<'info, AssociatedToken>,
@@ -62,6 +63,12 @@ impl<'info> CancelListing<'info> {
             account: self.vault_nft_account.to_account_info(), destination: self.seller.to_account_info(),
             authority: self.vault.to_account_info(),
         }, signer))?;
+        sweep_vault_dust(
+            self.vault.to_account_info(),
+            self.seller.to_account_info(),
+            self.duel.key(),
+            bumps.vault,
+        )?;
         Ok(())
     }
 }
