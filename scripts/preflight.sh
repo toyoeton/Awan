@@ -54,6 +54,9 @@ findings = []
 for path in paths:
     if not path.is_file():
         continue
+    if any(part == ".keys" for part in path.parts) or path.suffix.lower() in {".pem", ".key"}:
+        findings.append((str(path), "tracked key-material path"))
+        continue
     if path.name.startswith(".env") and path.name not in {".env.example"} and path.as_posix() in tracked:
         findings.append((str(path), "tracked environment file"))
         continue
@@ -69,11 +72,23 @@ for path in paths:
             findings.append((str(path), label))
     if any(base58_decoded_size(match.group()) == 64 for match in base58_pattern.finditer(text)):
         findings.append((str(path), "base58 64-byte key candidate"))
-local_env = Path("app/.env.local")
-if local_env.exists():
-    for line in local_env.read_text(errors="ignore").splitlines():
+env_files = []
+for current, directories, filenames in os.walk("."):
+    directories[:] = [name for name in directories if name not in {".git", "node_modules", "target", ".keys"}]
+    env_files.extend(Path(current) / name for name in filenames if name.startswith(".env") and name != ".env.example")
+for env_file in env_files:
+    try:
+        env_text = env_file.read_text(errors="ignore")
+    except OSError:
+        continue
+    for label, pattern in patterns.items():
+        if pattern.search(env_text):
+            findings.append((str(env_file), label))
+    if any(base58_decoded_size(match.group()) == 64 for match in base58_pattern.finditer(env_text)):
+        findings.append((str(env_file), "base58 64-byte key candidate"))
+    for line in env_text.splitlines():
         if line.lstrip().startswith("VITE_SOLANA_RPC_ENDPOINT=") and line.split("=", 1)[1].strip().strip("\"'"):
-            findings.append((str(local_env), "local RPC URL must not be stored in this offline checkout"))
+            findings.append((str(env_file), "local RPC URL must not be stored in this offline checkout"))
 if findings:
     for path, kind in findings:
         print(f"Potential {kind}: {path}")

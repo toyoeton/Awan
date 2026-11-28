@@ -20,7 +20,7 @@ Word count: 60, counting whitespace-separated terms.
 
 Awan is a two-bidder Solana NFT auction with escrow, timed bidding, and on-chain settlement. Ask first recommends bounded bids; the connected wallet approves and signs. Autopilot execution is not live.
 
-Character count: 194, including spaces and punctuation.
+Character count: 202, including spaces and punctuation.
 
 ## Tech stack
 
