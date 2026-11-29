@@ -52,6 +52,15 @@ function solToLamports(value: string): BN {
   return new BN(whole).mul(new BN(LAMPORTS_PER_SOL)).add(new BN(fraction.padEnd(9, "0") || "0"));
 }
 
+function agentSolToLamports(value: string): BN {
+  const trimmed = value.trim();
+  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(trimmed)) {
+    throw new Error("Enter a SOL amount with up to 2 decimal places.");
+  }
+  const [whole, fraction = ""] = trimmed.split(".");
+  return new BN(whole).mul(new BN(LAMPORTS_PER_SOL)).add(new BN(fraction.padEnd(9, "0") || "0"));
+}
+
 type NftVisualData = {
   collection: string;
   title: string;
@@ -511,30 +520,26 @@ const App: FC = () => {
     }
   }
 
-  async function handleRaise(newBidLamports: BN) {
+  async function handleManualRaise(newBidLamports: BN) {
     setRaiseError(null);
-    if (!publicKey || !duel) {
+    if (!program || !publicKey || !duel) {
       setRaiseError("Connect a wallet first.");
       return;
     }
+    if (!isMyTurn) { setRaiseError("It is not your turn to raise."); return; }
+    if (now >= duel.endsAt.toNumber()) { setRaiseError("The auction timer has ended; bids are closed."); return; }
     try {
-      const leading = duel.bidA.gte(duel.bidB) ? duel.bidA : duel.bidB;
-      const request = askFirstQueue.create({
-        owner: publicKey.toBase58(),
-        agent: publicKey.toBase58(),
-        duel: getDuelPda().toBase58(),
-        roomCreatedAt: duel.createdAt.toString(),
-        amountLamports: BigInt(newBidLamports.toString()),
-        currentBidLamports: BigInt(leading.toString()),
-        maxBidLamports: BigInt(duel.maxPrice.toString()),
-        maxPerRaiseLamports: BigInt(duel.maxPrice.toString()),
-        reasons: ["You selected this bid amount.", "It is bounded by the room maximum price."],
-        expiresAt: now + 120,
-      }, now);
-      setPendingRaiseApproval(request);
-      setAgentExpanded(true);
+      setRaising(true);
+      await program.methods
+        .raise(newBidLamports)
+        .accounts({ bidder: publicKey, duel: getDuelPda() })
+        .rpc();
+      await loadDuel();
+      await loadMarketplace();
     } catch (err: any) {
-      setRaiseError(err.message ?? "Could not create the approval request.");
+      setRaiseError(err.message ?? "Raise failed.");
+    } finally {
+      setRaising(false);
     }
   }
 
@@ -615,8 +620,8 @@ const App: FC = () => {
       const expirySeconds = Math.floor(new Date(agentExpiry).getTime() / 1000);
       if (!Number.isFinite(expirySeconds) || expirySeconds <= now) throw new Error("Mandate expiry must be in the future.");
       const expiresAt = new Date(expirySeconds * 1000).toISOString();
-      const maxBidLamports = BigInt(solToLamports(agentMaxBid).toString());
-      const maxPerRaiseLamports = BigInt(solToLamports(agentPerBidLimit).toString());
+      const maxBidLamports = BigInt(agentSolToLamports(agentMaxBid).toString());
+      const maxPerRaiseLamports = BigInt(agentSolToLamports(agentPerBidLimit).toString());
       if (maxBidLamports > BigInt(duel.maxPrice.toString())) throw new Error("Maximum bid cannot exceed this room's maximum price.");
       if (maxPerRaiseLamports > maxBidLamports) throw new Error("Maximum increase per turn cannot exceed the total bid cap.");
       const mandate: MandateV1 = {
@@ -774,11 +779,11 @@ const App: FC = () => {
           rawStatus === "settled" ? "settled" : now >= duel.createdAt.toNumber() + duel.durationSeconds.toNumber() ? "expired" : "waiting_for_second_bidder",
         rawStatus: rawStatus === "open" ? "open" : rawStatus === "settled" ? "settled" : "awaitingBidders",
       };
-      const maxBid = BigInt(solToLamports(agentMaxBid).toString());
+      const maxBid = BigInt(agentSolToLamports(agentMaxBid).toString());
       const preset = AGENT_PRESETS[agentPreset];
       const strategy: PolicyStrategy = {
         maxBid,
-        minIncrement: BigInt(solToLamports(preset.incrementSol).toString()),
+        minIncrement: BigInt(agentSolToLamports(preset.incrementSol).toString()),
         aggression: Number(agentAggression),
         patience: Number(agentPatience),
         walkAway: Number(agentWalkAway),
@@ -786,7 +791,7 @@ const App: FC = () => {
       const policyAgent = new PublicKey(agentWallet.trim() || publicKey.toBase58()).toBase58();
       const mandate: AgentMandate = {
         id: agentMandate?.id ?? "local-policy-preview", agent: policyAgent, duel: agentRoom.address,
-        cluster: agentCluster, maxBid, perRaiseLimit: BigInt(solToLamports(agentPerBidLimit).toString()),
+        cluster: agentCluster, maxBid, perRaiseLimit: BigInt(agentSolToLamports(agentPerBidLimit).toString()),
         expiresAt: agentExpirySeconds, revoked: false,
       };
       agentDecision = decide({ room: agentRoom, cluster: agentCluster, nowSeconds: now,
@@ -815,8 +820,8 @@ const App: FC = () => {
     try {
       if (agentWallet.trim() && new PublicKey(agentWallet.trim()).toBase58() !== publicKey.toBase58()) return;
       const leading = duel.bidA.gte(duel.bidB) ? duel.bidA : duel.bidB;
-      const maxBidLamports = BigInt(solToLamports(agentMaxBid).toString());
-      const perRaiseLamports = BigInt(solToLamports(agentPerBidLimit).toString());
+      const maxBidLamports = BigInt(agentSolToLamports(agentMaxBid).toString());
+      const perRaiseLamports = BigInt(agentSolToLamports(agentPerBidLimit).toString());
       const approval = askFirstQueue.create({
         owner: publicKey.toBase58(), agent: publicKey.toBase58(), duel: getDuelPda().toBase58(),
         roomCreatedAt: duel.createdAt.toString(),
@@ -867,7 +872,7 @@ const App: FC = () => {
     : "No bid is available within your settings.";
   const currentBidLamports = duel ? BigInt((duel.bidA.gte(duel.bidB) ? duel.bidA : duel.bidB).toString()) : 0n;
   let bidRoomLeft = 0n;
-  try { bidRoomLeft = BigInt(solToLamports(agentMaxBid).toString()) - currentBidLamports; } catch { /* input error is shown below */ }
+  try { bidRoomLeft = BigInt(agentSolToLamports(agentMaxBid).toString()) - currentBidLamports; } catch { /* input error is shown below */ }
   if (bidRoomLeft < 0n) bidRoomLeft = 0n;
   const agentDeadline = duel ? Object.keys(duel.status)[0] === "open" ? duel.endsAt.toNumber() :
     duel.createdAt.toNumber() + duel.durationSeconds.toNumber() : 0;
@@ -1058,7 +1063,7 @@ const App: FC = () => {
                   <button
                     key={opt.label}
                     className="awan-button"
-                    onClick={() => handleRaise(opt.lamports)}
+                    onClick={() => void handleManualRaise(opt.lamports)}
                     disabled={!isMyTurn || raising}
                   >
                     {opt.label} ({formatLamports(BigInt(opt.lamports.toString()))} SOL)
@@ -1096,7 +1101,7 @@ const App: FC = () => {
                 <label className="agent-field"><span>Preset</span><select value={agentPreset} onChange={(event) => applyAgentPreset(event.target.value as AgentPreset)}>
                   <option value="cautious">Cautious</option><option value="balanced">Balanced</option><option value="aggressive">Aggressive</option>
                 </select></label>
-                <label className="agent-field"><span>Max bid (SOL)</span><input inputMode="decimal" value={agentMaxBid} onChange={(event) => setAgentMaxBid(event.target.value)} /></label>
+                <label className="agent-field"><span>Max bid (SOL)</span><input type="number" min="0.01" step="0.01" inputMode="decimal" value={agentMaxBid} onChange={(event) => setAgentMaxBid(event.target.value)} /></label>
                 <p className="agent-decision" aria-live="polite">{decisionLine}</p>
                 {pendingRaiseApproval && <div className="agent-approval">
                   <button className="agent-approve" onClick={approveRaise} disabled={raising || !isMyTurn || pendingRaiseApproval.expiresAt <= now}>
@@ -1114,7 +1119,7 @@ const App: FC = () => {
                 {agentNotice && <p className="agent-muted" role="status">{agentNotice}</p>}
                 <details className="agent-advanced"><summary>Advanced</summary>
                   <label className="agent-field"><span>Agent wallet (optional)</span><input type="password" autoComplete="off" spellCheck={false} value={agentWallet} onChange={(event) => setAgentWallet(event.target.value)} placeholder="Use connected wallet" /></label>
-                  <label className="agent-field"><span>Per-bid limit (SOL)</span><input inputMode="decimal" value={agentPerBidLimit} onChange={(event) => setAgentPerBidLimit(event.target.value)} /></label>
+                  <label className="agent-field"><span>Per-bid limit (SOL)</span><input type="number" min="0" step="0.01" inputMode="decimal" value={agentPerBidLimit} onChange={(event) => setAgentPerBidLimit(event.target.value)} /></label>
                   <label className="agent-field"><span>Aggression (0–1)</span><input type="number" min="0" max="1" step="0.1" value={agentAggression} onChange={(event) => setAgentAggression(event.target.value)} /></label>
                   <label className="agent-field"><span>Patience (seconds)</span><input type="number" min="0" step="1" value={agentPatience} onChange={(event) => setAgentPatience(event.target.value)} /></label>
                   <label className="agent-field"><span>Walk-away ratio</span><input type="number" min="0" max="1" step="0.05" value={agentWalkAway} onChange={(event) => setAgentWalkAway(event.target.value)} /></label>
